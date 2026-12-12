@@ -216,7 +216,20 @@ be removed completely with the undo scripts.
          pscp -pw beagle -r network debian@BOARD_IP:/home/debian/
   Board: cd ~/network && sed -i 's/\r$//' *.sh *.service *.path *.network *.conf
          sudo bash install_feature3.sh
+         sudo bash install_dns_fix.sh       (REQUIRED with Feature 3, see DNS FIX)
          sudo reboot
+
+ DNS FIX  (install_dns_fix.sh / undo_dns_fix.sh)
+  Problem without it: ping 8.8.8.8 works but "ping google.com" fails
+  ("Temporary failure in name resolution", resolv.conf = 127.0.0.1).
+  Reason: at boot dnsmasq OR systemd-networkd serves the hotspot DHCP
+  (whichever starts first; the other fails - normal, do NOT disable dnsmasq).
+  When dnsmasq wins it becomes the DNS (127.0.0.1) but Feature 3 (dns=none)
+  left it without upstream servers.
+  Fix: new /etc/dnsmasq.d/gnss-dns.conf (8.8.8.8, 1.1.1.1) + one line in
+  /etc/resolvconf.conf (backup /etc/resolvconf.conf.gnss-orig).
+  Check after reboot:  getent hosts google.com && ping -c 3 google.com
+  Undo:  sudo bash undo_dns_fix.sh ; sudo reboot
 
  TEST
   1. Before anything: modem still works (as today)

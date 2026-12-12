@@ -8,7 +8,7 @@ public class Constant {
 
     public static boolean DEBUG = true;
 
-    public static final String VERSION = "0.D.0";
+    public static final String VERSION = "0.E.0";
 
     public static final int FTP_TIMEOUT = 5 * 60 * 1000;
     public static final int MAX_VALID_DATA_NOT_REC_COUNT = 1 * 60 * 60;
