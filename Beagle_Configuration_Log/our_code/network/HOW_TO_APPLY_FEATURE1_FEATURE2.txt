@@ -267,7 +267,18 @@ be removed completely with the undo scripts.
     radio. If the router is on another channel the hotspot may become
     slower; it keeps working.
   * When the Wi-Fi network is out of range, the GNSS hotspot disappears
-    for ~15 s every 5 minutes (only when nobody is connected to it).
+    for ~15 s (only when nobody is connected to it): right away, then after
+    5, 10, 20, 40 and 60 minutes, then once per hour. A new Wi-Fi setting
+    or a successful connection starts this again from the beginning.
+  * Also installed by install_feature3.sh:
+      /etc/sysctl.d/90-gnss-linkdown.conf -> unplugged Ethernet cable:
+          its default route is ignored, internet falls back to the next path
+      gnss-wifi-connect.service.d/gnss-hotspot.conf -> if the Wi-Fi service
+          is stopped while the hotspot is paused, the hotspot is started again
+  * install_feature1.sh needs ~/gnss/config/ip_setting.txt to exist (it
+    does on configured boards); otherwise the dry-run stops the install.
+  * Programs that run as root (ip_manager, wifi_setup, wifi_connect) are
+    installed owned by root (user debian cannot replace them).
   * USB-Ethernet adapters that use the cdc_ether driver are renamed eth2
     by the modem rule and are then treated like the modem (last choice).
   * Old saved Wi-Fi profiles (Galaxy A35 5G, Niraj_srivastava, Sandeep)

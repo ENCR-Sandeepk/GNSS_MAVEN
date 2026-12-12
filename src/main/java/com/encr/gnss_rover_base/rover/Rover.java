@@ -134,11 +134,10 @@ public class Rover {
                 Variable.temp_distance_m = configDouble(Constant.KEY_tempDistance, 0.0);
                 Variable.temp_ref_c = configDouble(Constant.KEY_tempRefTemp, 0.0);
                 Variable.temp_coeff_ppm = configDouble(Constant.KEY_tempCoeff, 0.0);
-                Variable.temp_direction_deg = configDouble(Constant.KEY_tempDirection, 0.0);
                 Variable.temp_ref_mode = "auto".equalsIgnoreCase(Variable.config.getOrDefault(Constant.KEY_tempRefMode, "manual").trim())
                         ? "auto" : "manual";
                 Tool.dbg("Rover", "temp correction: enable=" + Variable.temp_enable + " type=" + Variable.structure_type
-                        + " L=" + Variable.temp_distance_m + "m dir=" + Variable.temp_direction_deg + "deg Tref("
+                        + " L=" + Variable.temp_distance_m + "m axis=" + (Variable.axis_enable ? Variable.axis_angle_deg + "deg" : "OFF") + " Tref("
                         + Variable.temp_ref_mode + ")=" + Variable.temp_ref_c + "C alpha=" + Variable.temp_coeff_ppm + "ppm/C");
 
                 String ftpEnable = Variable.config.getOrDefault(Constant.KEY_ftpEnable, "false").trim();
@@ -208,6 +207,12 @@ public class Rover {
                 } catch (NumberFormatException nfe) {
                     Variable.max_rec_per_file = 100;
                 }
+                if (Constant.BASE_LINE_TEST.equalsIgnoreCase(baseReadingDuration.trim())) {
+                    // Test Communication: one record per file, so each record is uploaded at the
+                    // next reporting interval instead of after max_rec_per_file records.
+                    Variable.max_rec_per_file = 1;
+                    System.out.println(ts() + " TEST COMMUNICATION mode: 2-minute base reading, 1 record per file.");
+                }
                 Variable.upload_file_action = uploadFileAct;
                 Variable.date_time_format = dtFormat;
                 Variable.reporting_unit = reportingUnit;
@@ -241,6 +246,12 @@ public class Rover {
                 // Baseline temperature (Automatic reference mode). Survives restarts / burst wakes;
                 // deleted with rover_files by Reset Base Reading (which runs before this point).
                 Variable.temp_baseline_c = readBaselineTemp();
+                if (Variable.temp_enable && "auto".equals(Variable.temp_ref_mode)
+                        && Double.isNaN(Variable.temp_baseline_c) && roverManager.getBaseline()[0] != 0) {
+                    System.err.println(ts() + " WARNING: temperature correction (Automatic reference) is OFF: "
+                            + "baseline exists but no baseline temperature was recorded. Use Reset Base Reading "
+                            + "or select a Manual reference temperature.");
+                }
 
                 // Connect to NTRIP
                 connectAndRunStreams(ip, Integer.parseInt(port), mount, user, pass);
@@ -879,11 +890,14 @@ public class Rover {
     /**
      * Thermal movement of the deck at the rover, as an East/North displacement in metres:
      *   dL = alpha[ppm]*1e-6 * L[m] * (T - Tref)   along the bridge, away from the fixed bearing.
-     * Returns {dEast, dNorth}, or null when correction is off or any input is missing
-     * (in which case the data is reported uncorrected).
+     * The direction is the Deviation Reporting Axis, which the user enters as the azimuth
+     * FROM the fixed bearing TO the rover, so after rotation this is exactly Along - dL
+     * (Transverse and Up unchanged).
+     * Returns {dEast, dNorth}, or null when correction or the axis is off, or any input is
+     * missing (in which case the data is reported uncorrected).
      */
     private static double[] thermalDisplacementEN(double avgTemp) {
-        if (!Variable.temp_enable) {
+        if (!Variable.temp_enable || !Variable.axis_enable) {
             return null;
         }
         double tRef = "auto".equals(Variable.temp_ref_mode) ? Variable.temp_baseline_c : Variable.temp_ref_c;
@@ -891,7 +905,7 @@ public class Rover {
             return null;
         }
         double dL = Variable.temp_coeff_ppm * 1e-6 * Variable.temp_distance_m * (avgTemp - tRef);
-        double az = Math.toRadians(Variable.temp_direction_deg);
+        double az = Math.toRadians(Variable.axis_angle_deg);
         return new double[]{dL * Math.sin(az), dL * Math.cos(az)};
     }
 

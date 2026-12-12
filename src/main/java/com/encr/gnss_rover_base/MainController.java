@@ -555,7 +555,7 @@ public class MainController {
         }
     }
 
-    public static void update_contol_file_after_base_reading_reset() {
+    public static synchronized void update_contol_file_after_base_reading_reset() {
         try {
             // 1. Read file content
             String content = new String(Files.readAllBytes(CONTROL_FILE_PATH)).trim();

@@ -34,7 +34,8 @@ echo "[3/5] Dry-run with the board's current serial/settings (changes nothing)..
 ( cd /home/debian && "$HERE/wifi_setup.new" --dry-run ) || { echo "Dry-run reported a problem - NOT installing."; rm -f wifi_setup.new; exit 1; }
 
 echo "[4/5] Install binary..."
-install -m 755 -o debian -g debian wifi_setup.new "$APP"
+# owned by root: it runs as root, so user debian must not be able to replace it
+install -m 755 -o root -g root wifi_setup.new "$APP"
 rm -f wifi_setup.new
 
 echo "[5/5] Install apply-on-save units..."

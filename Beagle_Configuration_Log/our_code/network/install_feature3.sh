@@ -16,6 +16,9 @@
 #         /etc/systemd/network/05-gnss-wlan0.network
 #         /etc/systemd/network/25-gnss-usb-ethernet.network
 #         /etc/NetworkManager/conf.d/zz-gnss-internet.conf
+#         /etc/sysctl.d/90-gnss-linkdown.conf  (unplugged Ethernet -> fall back)
+#         /etc/systemd/system/gnss-wifi-connect.service.d/gnss-hotspot.conf
+#           (hotspot is always started again when the service stops)
 #  Nothing is restarted - reboot to apply.
 #  Undo with:  sudo bash undo_feature3.sh   (then reboot)
 # =====================================================================
@@ -39,13 +42,18 @@ echo "      built wifi_connect.new"
 
 echo "[3/4] Dry-run with the current Wi-Fi settings (changes nothing)..."
 ( cd /home/debian && "$HERE/wifi_connect.new" --dry-run ) || { echo "Dry-run failed - NOT installing."; rm -f wifi_connect.new; exit 1; }
-install -m 755 -o debian -g debian wifi_connect.new "$APP"
+# owned by root: it runs as root, so user debian must not be able to replace it
+install -m 755 -o root -g root wifi_connect.new "$APP"
 rm -f wifi_connect.new
 
 echo "[4/4] Install network files (new files only)..."
 install -m 644 05-gnss-wlan0.network         /etc/systemd/network/05-gnss-wlan0.network
 install -m 644 25-gnss-usb-ethernet.network  /etc/systemd/network/25-gnss-usb-ethernet.network
 install -m 644 zz-gnss-internet.conf         /etc/NetworkManager/conf.d/zz-gnss-internet.conf
+install -m 644 90-gnss-linkdown.conf         /etc/sysctl.d/90-gnss-linkdown.conf
+mkdir -p /etc/systemd/system/gnss-wifi-connect.service.d
+install -m 644 gnss-wifi-connect-hotspot.conf /etc/systemd/system/gnss-wifi-connect.service.d/gnss-hotspot.conf
+systemctl daemon-reload
 
 echo
 echo "Installed. Nothing was restarted. Apply with:   sudo reboot"

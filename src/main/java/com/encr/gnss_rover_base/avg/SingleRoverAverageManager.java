@@ -82,11 +82,13 @@ public class SingleRoverAverageManager {
         if (liveIndex == samples) {
             double[] tenMinAvg = computeAverage(liveBuffer);
             appendToWindowBuffer(tenMinAvg);
+            // Reset BEFORE the baseline is computed: otherwise getAverage() adds this same
+            // (already appended) window again as the "partial" live buffer -> double weight.
+            liveIndex = 0;
+            isLiveBufferRollOver = true;
             initializeBaselineIfReady();
             saveWindowBufferToFile();
             saveliveBufferToFile();
-            liveIndex = 0;
-            isLiveBufferRollOver = true;
         }
     }
 

@@ -13,7 +13,7 @@ systemctl disable --now hotspot-apply.path 2>/dev/null
 rm -f /etc/systemd/system/hotspot-apply.path /etc/systemd/system/hotspot-apply.service
 systemctl daemon-reload
 
-if [ -f "$APP.orig" ]; then cp -p "$APP.orig" "$APP"; echo "Original wifi_setup restored."; else echo "No $APP.orig - binary left as is."; fi
+if [ -f "$APP.orig" ]; then cp --remove-destination -p "$APP.orig" "$APP" && echo "Original wifi_setup restored."; else echo "No $APP.orig - binary left as is."; fi
 if [ -f /etc/hostapd/hostapd.conf.orig ]; then
     cp -p /etc/hostapd/hostapd.conf.orig /etc/hostapd/hostapd.conf
     echo "Original hostapd.conf restored."

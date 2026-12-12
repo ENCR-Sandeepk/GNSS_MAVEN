@@ -8,7 +8,7 @@ public class Constant {
 
     public static boolean DEBUG = true;
 
-    public static final String VERSION = "0.B.0";
+    public static final String VERSION = "0.D.0";
 
     public static final int FTP_TIMEOUT = 5 * 60 * 1000;
     public static final int MAX_VALID_DATA_NOT_REC_COUNT = 1 * 60 * 60;
@@ -39,7 +39,6 @@ public class Constant {
     public static final String KEY_tempDistance = "tempDistance";   // m, from fixed bearing
     public static final String KEY_tempRefTemp = "tempRefTemp";     // deg C
     public static final String KEY_tempCoeff = "tempCoeff";         // PPM / deg C
-    public static final String KEY_tempDirection = "tempDirection"; // deg, azimuth from fixed bearing to rover (CW from True North)
     public static final String KEY_tempRefMode = "tempRefMode";     // "manual" | "auto"
     public static final String KEY_tempBaselineTemp = "tempBaselineTemp"; // display copy of the recorded baseline temperature
 
@@ -85,6 +84,9 @@ public class Constant {
     public static final int DATA_REPORTING_INTERVAL_12_HOUR = 12 * 3600 * 1000;
     public static final int DATA_REPORTING_INTERVAL_24_HOUR = 24 * 3600 * 1000;
 
+    // "Test Communication": 2-minute baseline to check data flow / upload before the real duration
+    public static final String BASE_LINE_TEST = "test2min";
+    public static final int BASE_LINE_DATA_POINTS_TEST = 2 * 60;
     public static final int BASE_LINE_DATA_POINTS_1_HOUR = 1 * 60 * 60;
     public static final int BASE_LINE_DATA_POINTS_2_HOUR = 2 * 60 * 60;
     public static final int BASE_LINE_DATA_POINTS_3_HOUR = 3 * 60 * 60;

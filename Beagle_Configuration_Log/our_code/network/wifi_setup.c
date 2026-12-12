@@ -26,6 +26,7 @@
 #include <string.h>
 #include <ctype.h>
 #include <unistd.h>
+#include <sys/stat.h>
 #include "serial_reader.h"
 
 #define HOSTAPD_CONF      "/etc/hostapd/hostapd.conf"
@@ -183,8 +184,16 @@ static int update_hostapd(const char *new_ssid, const char *new_pass)
         fprintf(stderr, "ERROR: Cannot create %s\n", HOSTAPD_CONF_TMP);
         return -1;
     }
-    fputs(out, fout);
-    fclose(fout);
+    fchmod(fileno(fout), 0644);   /* as before: the web UI (user debian) reads the SSID from it */
+    int werr = (fputs(out, fout) == EOF);
+    werr |= (fflush(fout) != 0);
+    werr |= (fsync(fileno(fout)) != 0);
+    werr |= (fclose(fout) != 0);
+    if (werr) {                                          /* e.g. disk full: keep the old file */
+        fprintf(stderr, "ERROR: Cannot write %s - hostapd.conf left unchanged\n", HOSTAPD_CONF_TMP);
+        unlink(HOSTAPD_CONF_TMP);
+        return -1;
+    }
     if (rename(HOSTAPD_CONF_TMP, HOSTAPD_CONF) != 0) {
         perror("ERROR: Failed to replace hostapd.conf");
         return -1;

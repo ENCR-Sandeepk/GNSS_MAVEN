@@ -103,7 +103,7 @@
                                 </div>
 
                                 <label for="averageDelay">Base Line Time Duration (Change requires : Reset Base Co-ordinates.)</label>
-                                <select id="averageDelay">
+                                <select id="averageDelay" onchange="updateTestModeNotes()">
                                     <option value="1hr">1 hour</option>
                                     <option value="2hr">2 hours</option>
                                     <option value="3hr">3 hours</option>
@@ -113,7 +113,12 @@
                                     <option value="24hr">24 hours</option>
                                     <option value="48hr">48 hours</option>
                                     <option value="72hr">72 hours</option>
+                                    <option value="test2min">Test Communication (2 min)</option>
                                 </select>
+                                <div id="baseTestNote" class="test-mode-note" style="display:none;background:#fff6da;border-left:4px solid #e0a800;padding:9px 12px;border-radius:6px;font-size:12.5px;color:#5a4a00;line-height:1.5;margin-top:8px;">
+                                    <b>Test only:</b> base co-ordinates are averaged over just 2 minutes (not accurate).
+                                    After testing, select the real duration and tick <b>Reset Base Co-ordinates</b>.
+                                </div>
                             </div>
                         </div>
 
@@ -314,6 +319,11 @@
                                 <span onclick="openAxisInfo()" style="color:#667eea;cursor:pointer;font-size:12px;">(what is this?)</span>
                             </label>
                             <input type="number" id="axisAngle" min="0" max="360" step="0.1" placeholder="e.g. 45" />
+                            <div style="color:#6b7684;font-size:12px;margin-top:4px;line-height:1.5;">
+                                With temperature correction: stand at the <b>fixed bearing</b>, face the <b>rover</b> and enter
+                                that compass direction (0 = North, 90 = East). Along is then positive when the rover moves
+                                away from the fixed bearing.
+                            </div>
                         </div>
 
                         <div class="section-title">Temperature Correction</div>
@@ -340,11 +350,9 @@
                                 <input type="number" id="tempDistance" step="0.001" placeholder="e.g. 25.5" />
                             </div>
 
-                            <div class="form-group">
-                                <label for="tempDirection">Direction from Fixed Bearing to Rover (&deg;, 0&ndash;360)
-                                    <span onclick="openTempInfo()" style="color:#667eea;cursor:pointer;font-size:12px;">(what is this?)</span>
-                                </label>
-                                <input type="number" id="tempDirection" min="0" max="360" step="0.1" placeholder="e.g. 90" />
+                            <div style="background:#eef0ff;border-left:4px solid #667eea;padding:10px 12px;border-radius:6px;font-size:13px;color:#3a4653;line-height:1.5;margin-bottom:14px;">
+                                Direction: uses the <b>Reference Axis Azimuth</b> of the Deviation Reporting Axis above
+                                (required). Enter that azimuth <b>from the fixed bearing towards the rover</b>.
                             </div>
 
                             <div class="form-group">
@@ -437,7 +445,7 @@
 
                         <div class="form-group">
                             <label for="baseReading">Base Reading</label>
-                            <select id="baseReading">
+                            <select id="baseReading" onchange="updateTestModeNotes()">
                                 <option value="1hr">1 hour</option>
                                 <option value="2hr">2 hours</option>
                                 <option value="3hr">3 hours</option>
@@ -448,7 +456,13 @@
                                 <option value="24hr">24 hours</option>
                                 <option value="48hr">48 hours</option>
                                 <option value="72hr">72 hours</option>
+                                <option value="test2min">Test Communication (2 min)</option>
                             </select>
+                            <div id="roverTestNote" class="test-mode-note" style="display:none;background:#fff6da;border-left:4px solid #e0a800;padding:9px 12px;border-radius:6px;font-size:12.5px;color:#5a4a00;line-height:1.5;margin-top:8px;">
+                                <b>Test only:</b> the baseline is taken in 2 minutes and every record is uploaded at the next
+                                reporting interval, to check communication and the server quickly. The deviations are not
+                                accurate. After testing, select the real duration and tick <b>Reset Base Reading</b>.
+                            </div>
                         </div>
 
                         <div class="checkbox-wrapper">
@@ -778,16 +792,20 @@
                             measured along the deck axis.</li>
                     </ul>
 
-                    <div style="font-weight:700;margin:10px 0 4px;">Direction from Fixed Bearing to Rover</div>
-                    The distance gives the <b>size</b> of the thermal movement; the direction tells which
-                    <b>way</b> it pushes the rover. Enter the compass bearing you would face <b>standing at the
-                    fixed bearing, looking toward the rover</b>, measured <b>clockwise from TRUE North</b>
-                    (0&deg; = North, 90&deg; = East, 180&deg; = South, 270&deg; = West).
+                    <div style="font-weight:700;margin:10px 0 4px;">Direction = Reference Axis Azimuth</div>
+                    The distance gives the <b>size</b> of the thermal movement; the direction comes from the
+                    <b>Deviation Reporting Axis</b> (it must be enabled). Enter its Reference Axis Azimuth as the
+                    compass bearing you face <b>standing at the fixed bearing, looking toward the rover</b>,
+                    clockwise from TRUE North (0&deg; = North, 90&deg; = East, 180&deg; = South, 270&deg; = West).
                     <div style="font-family:Consolas,monospace;font-size:12px;background:#f6f7fb;border-radius:6px;padding:8px 10px;margin:6px 0;white-space:pre;overflow:auto;color:#1f2937;">[FIXED]======(rover)======[free]   rover is EAST of fixed bearing &rarr; enter 90
 [free]======(rover)======[FIXED]   rover is WEST of fixed bearing &rarr; enter 270</div>
-                    Getting this the wrong way round reverses the correction and <b>doubles</b> the thermal
-                    error instead of removing it. Read it from the site plan the same way as the Reference Axis
-                    angle.
+                    Along is then positive when the rover moves away from the fixed bearing, and the correction
+                    is simply <b>Along &minus; &Delta;L</b>. Entered the wrong way round (180&deg; off), the
+                    correction <b>doubles</b> the thermal movement instead of removing it.
+                    <div style="font-family:Consolas,monospace;font-size:12px;background:#f6f7fb;border-radius:6px;padding:8px 10px;margin:6px 0;white-space:pre;overflow:auto;color:#1f2937;">Example: L = 100 m, &alpha; = 12 ppm/&deg;C, T = 45 &deg;C, Tref = 25 &deg;C
+&Delta;L = 12e-6 &times; 100 &times; 20 = 0.024 m = 24 mm
+Measured Along 29 mm &minus; 24 mm = 5 mm reported (real movement)
+Transverse and Up: unchanged</div>
 
                     <div style="font-weight:700;margin:10px 0 4px;">Reference Temperature Source</div>
                     <ul style="margin:0 0 4px 18px;padding:0;">
@@ -801,8 +819,7 @@
                     </ul>
 
                     <div style="font-weight:700;margin:10px 0 4px;">What gets corrected</div>
-                    Only the <b>horizontal</b> deviation, along the bridge: it is split into North and East using
-                    the direction above (or applied to <b>Along</b> when the Deviation Reporting Axis is on). The
+                    Only the <b>Along</b> deviation (lengthwise along the bridge); <b>Transverse</b> is not changed. The
                     <b>Altitude / Up</b> value is not corrected &mdash; this model describes the deck lengthening,
                     not vertical movement. The averaged temperature (AVG_TEMPERATURE) is used.
 

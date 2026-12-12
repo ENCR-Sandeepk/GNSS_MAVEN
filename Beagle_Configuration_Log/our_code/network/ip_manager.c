@@ -320,6 +320,11 @@ int main(int argc, char **argv)
         }
         use_gw = 1;
     }
+    /* the whole subnet must not overlap the hotspot 192.168.50.0/24 (e.g. 192.168.1.5/16) */
+    if (prefix <= 24 && (0xC0A83200u & netmask_u) == (ip_u & netmask_u)) {
+        printf("Subnet %s/%d overlaps the Wi-Fi hotspot range 192.168.50.x - nothing changed.\n", setting_ip, prefix);
+        return 1;
+    }
     int use_dns = 0;
     if (strlen(dns) > 0) {
         if (!parse_ipv4(dns, NULL)) {
@@ -337,16 +342,26 @@ int main(int argc, char **argv)
     printf("Stored file : %s\n", strlen(current_line) ? current_line : "(empty)");
     printf("Default IP  : %s (always kept)\n", DEFAULT_IP);
 
-    /* 1. remove other extra IPs (never the fallback) */
-    delete_old_additional_ips(NET_IFACE, setting_ip, prefix);
-
-    /* 2. add the configured IP (unless it is the fallback itself, or already present) */
+    /* 1. add the configured IP FIRST (unless it is the fallback itself, or already present).
+     *    If that fails, stop here: the old IP stays and nothing else is changed. */
     if (strcmp(setting_ip, DEFAULT_IP) == 0) {
         printf("Configured IP is default IP, no additional IP add needed.\n");
     } else if (!dry_run && address_present(NET_IFACE, setting_ip, prefix)) {
         printf("%s/%d already on %s.\n", setting_ip, prefix, NET_IFACE);
     } else {
-        snprintf(cmd, sizeof(cmd), "ip addr add %s/%d dev %s 2>/dev/null", setting_ip, prefix, NET_IFACE);
+        snprintf(cmd, sizeof(cmd), "ip addr add %s/%d dev %s", setting_ip, prefix, NET_IFACE);
+        if (run_cmd(cmd) != 0 && !(!dry_run && address_present(NET_IFACE, setting_ip, prefix))) {
+            printf("Could not add %s/%d - old IP kept, nothing else changed.\n", setting_ip, prefix);
+            return 1;
+        }
+    }
+
+    /* 2. then remove other extra IPs (never the fallback, never the new one) */
+    delete_old_additional_ips(NET_IFACE, setting_ip, prefix);
+    /* deleting an old PRIMARY address in the same subnet can also remove the new (secondary)
+     * one when promote_secondaries is off -> make sure it is still there */
+    if (!dry_run && strcmp(setting_ip, DEFAULT_IP) != 0 && !address_present(NET_IFACE, setting_ip, prefix)) {
+        snprintf(cmd, sizeof(cmd), "ip addr add %s/%d dev %s", setting_ip, prefix, NET_IFACE);
         run_cmd(cmd);
     }
 

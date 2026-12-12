@@ -248,6 +248,7 @@ public class Tool {
 
         Map<String, Integer> intervalMap = new HashMap<>();
 
+        intervalMap.put(Constant.BASE_LINE_TEST, Constant.BASE_LINE_DATA_POINTS_TEST);
         intervalMap.put("1hr", Constant.BASE_LINE_DATA_POINTS_1_HOUR);
         intervalMap.put("2hr", Constant.BASE_LINE_DATA_POINTS_2_HOUR);
         intervalMap.put("3hr", Constant.BASE_LINE_DATA_POINTS_3_HOUR);

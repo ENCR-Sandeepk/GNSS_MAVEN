@@ -52,7 +52,6 @@ public class Variable {
     public static volatile double temp_distance_m = 0.0;       // distance from fixed bearing, metres
     public static volatile double temp_ref_c = 0.0;            // reference temperature (manual), deg C
     public static volatile double temp_coeff_ppm = 0.0;        // structure thermal coefficient, PPM / deg C
-    public static volatile double temp_direction_deg = 0.0;    // azimuth fixed bearing -> rover, deg CW from True North
     public static volatile String temp_ref_mode = "manual";    // "manual" (temp_ref_c) | "auto" (temp_baseline_c)
     public static volatile double temp_baseline_c = Double.NaN; // avg temperature over the baseline period (auto mode)
     public static volatile String last_burst_record = null;

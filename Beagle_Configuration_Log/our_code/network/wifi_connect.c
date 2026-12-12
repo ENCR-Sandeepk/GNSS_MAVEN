@@ -22,7 +22,8 @@
  *   - The radio cannot find networks while the hotspot runs (verified on the
  *     board), but once connected both work together. If the network is not
  *     found, the hotspot is stopped for ~15 s to connect, then restarted -
- *     at most every 5 minutes and never while a device uses the hotspot.
+ *     right away, then after 5, 10, 20, 40, 60 minutes while the network
+ *     stays out of range, and never while a device uses the hotspot.
  *
  * Runs as root from the ORIGINAL gnss-wifi-connect.service
  * (WorkingDirectory=/home/debian).
@@ -46,6 +47,7 @@
 #define ROUTE_METRIC       "50"
 #define RETRY_INTERVAL     30
 #define PAUSE_INTERVAL     300  /* min seconds between hotspot pauses (see below) */
+#define MAX_PAUSE_INTERVAL 3600 /* doubles after each failed pause, up to 1 hour */
 #define MAX_SSID           64
 #define MAX_PASS           128
 #define MAX_LINE           1024
@@ -280,6 +282,7 @@ int main(int argc, char **argv)
     char applied_ssid[MAX_SSID] = "", applied_pass[MAX_PASS] = "";
     int was_off = 0, last_fail_logged = 0;
     time_t last_pause = 0;
+    int pause_interval = PAUSE_INTERVAL;
 
     setvbuf(stdout, NULL, _IOLBF, 0);   /* journal: show each log line immediately */
     if (argc > 1 && strcmp(argv[1], "--dry-run") == 0) dry_run = 1;
@@ -295,7 +298,9 @@ int main(int argc, char **argv)
             if (dry_run) { printf("[wifi_connect] Wi-Fi internet is OFF (no SSID saved).\n"); return 0; }
             if (!was_off) {
                 printf("[wifi_connect] Wi-Fi internet is OFF (no SSID saved in the UI).\n");
-                if (applied_ssid[0]) { bring_down(); delete_profile(); }
+                /* always (also right after a restart): the saved profile would autoconnect */
+                bring_down();
+                delete_profile();
                 applied_ssid[0] = applied_pass[0] = '\0';
                 was_off = 1;
             }
@@ -315,6 +320,8 @@ int main(int argc, char **argv)
             snprintf(applied_ssid, sizeof(applied_ssid), "%s", ssid);
             snprintf(applied_pass, sizeof(applied_pass), "%s", pass);
             last_fail_logged = 0;
+            pause_interval = PAUSE_INTERVAL;
+            last_pause = 0;              /* new network: may pause the hotspot right away */
         }
 
         if (dry_run) { bring_up(); return 0; }
@@ -323,14 +330,19 @@ int main(int argc, char **argv)
             int ret = bring_up();
             /* not found with the hotspot on: pause it, at most every PAUSE_INTERVAL s,
              * and never while someone is connected to the hotspot */
-            if (ret != 0 && time(NULL) - last_pause >= PAUSE_INTERVAL
+            if (ret != 0 && time(NULL) - last_pause >= pause_interval
                     && hotspot_running() && !hotspot_in_use()) {
                 last_pause = time(NULL);
                 ret = bring_up_with_hotspot_pause();
+                if (ret != 0 && pause_interval < MAX_PAUSE_INTERVAL) {
+                    pause_interval *= 2;     /* network still not there: pause the hotspot less often */
+                    if (pause_interval > MAX_PAUSE_INTERVAL) pause_interval = MAX_PAUSE_INTERVAL;
+                }
             }
             if (ret == 0) {
                 printf("[wifi_connect] Connected to '%s' - internet via Wi-Fi.\n", ssid);
                 last_fail_logged = 0;
+                pause_interval = PAUSE_INTERVAL;
             } else if (!last_fail_logged) {
                 printf("[wifi_connect] Cannot connect to '%s' (out of range or wrong password). "
                        "Retrying every %d s; other internet paths stay in use.\n", ssid, RETRY_INTERVAL);

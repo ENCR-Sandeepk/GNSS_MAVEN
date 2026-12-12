@@ -451,6 +451,9 @@ static int is_csv_name(const char *n) {
 }
 
 static int safe_data_name(const char *n) {
+    /* letters, digits and . _ - only: also keeps the name safe inside Content-Disposition */
+    for (const char *p = n; *p; p++)
+        if (!isalnum((unsigned char)*p) && *p != '.' && *p != '_' && *p != '-') return 0;
     return n[0] != '\0' && !strstr(n, "..") && !strchr(n, '/') && !strchr(n, '\\') && is_csv_name(n);
 }
 
@@ -1098,7 +1101,7 @@ void handle_post(socket_t client_sock, const char *path, char *body) {
          * keep the saved password. Stored URL-encoded (wifi_connect decodes it),
          * so '&' or '=' in a password cannot break the file.
          */
-        char enc[256], ssid[128] = {0}, pass[256] = {0};
+        char enc[256], ssid[256] = {0}, pass[256] = {0};   /* decoded <= encoded length: no overflow */
         raw_form_value(body, "wifiSSID", enc, sizeof(enc));
         urldecode(enc, ssid);
         raw_form_value(body, "wifiPassword", enc, sizeof(enc));
@@ -1111,7 +1114,7 @@ void handle_post(socket_t client_sock, const char *path, char *body) {
                 size_t n = fread(old, 1, sizeof(old) - 1, of);
                 old[n] = '\0';
                 fclose(of);
-                char old_ssid[128] = {0};
+                char old_ssid[256] = {0};
                 raw_form_value(old, "wifiSSID", enc, sizeof(enc));
                 urldecode(enc, old_ssid);
                 if (strcmp(old_ssid, ssid) == 0) {
@@ -1332,7 +1335,7 @@ void handle_client(socket_t client_sock) {
 
     } else if (strncmp(buffer + 4, "/load_wifi", 10) == 0) {
         /* Report only the saved network name (never the password). */
-        char raw[1024] = {0}, enc[256], ssid[128] = {0}, out[300];
+        char raw[1024] = {0}, enc[256], ssid[256] = {0}, out[320];
         FILE *wf = fopen(CONFIG_DIR "wifi_setting.txt", "r");
         if (wf) {
             size_t n = fread(raw, 1, sizeof(raw) - 1, wf);
@@ -1344,7 +1347,8 @@ void handle_client(socket_t client_sock) {
         } else {
             enc[0] = '\0';
         }
-        int olen = snprintf(out, sizeof(out), "ssid=%s\nhas_password=%d\n", ssid, enc[0] ? 1 : 0);
+        int olen = snprintf(out, sizeof(out), "ssid=%.32s\nhas_password=%d\n", ssid, enc[0] ? 1 : 0);
+        if (olen < 0 || olen >= (int)sizeof(out)) olen = (int)strlen(out);
         char header[256];
         snprintf(header, sizeof(header),
                  "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nCache-Control: no-store\r\nContent-Length: %d\r\n\r\n", olen);

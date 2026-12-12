@@ -58,7 +58,6 @@ let structureType = null;
 let tempDistance = null;
 let tempRefTemp = null;
 let tempCoeff = null;
-let tempDirection = null;
 let tempRefMode = null;        // "manual" | "auto"
 let tempBaselineTemp = null;   // recorded by the device when the baseline is established (display only)
 
@@ -250,7 +249,6 @@ function loadGnssSettings() {
                 tempDistance = params.get('tempDistance') || null;
                 tempRefTemp = params.get('tempRefTemp') || null;
                 tempCoeff = params.get('tempCoeff') || null;
-                tempDirection = params.get('tempDirection') || null;
                 tempRefMode = params.get('tempRefMode') || null;
                 tempBaselineTemp = params.get('tempBaselineTemp') || null;
 
@@ -358,8 +356,6 @@ function loadGnssSettings() {
                     document.getElementById('tempRefTemp').value = tempRefTemp;
                 if (tempCoeff !== null && document.getElementById('tempCoeff'))
                     document.getElementById('tempCoeff').value = tempCoeff;
-                if (tempDirection !== null && tempDirection !== 'null' && document.getElementById('tempDirection'))
-                    document.getElementById('tempDirection').value = tempDirection;
                 if (document.getElementById('tempRefMode'))
                     document.getElementById('tempRefMode').value = (tempRefMode === 'auto') ? 'auto' : 'manual';
                 if (document.getElementById('tempBaselineDisplay')) {
@@ -812,15 +808,15 @@ function saveMainConfiguration() {
         tempRefMode = document.getElementById('tempRefMode').value === 'auto' ? 'auto' : 'manual';
         if (tempEnable) {
             const d = document.getElementById('tempDistance').value.trim();
-            const dir = document.getElementById('tempDirection').value.trim();
             const r = document.getElementById('tempRefTemp').value.trim();
             const c = document.getElementById('tempCoeff').value.trim();
             if (d === "" || isNaN(Number(d)) || Number(d) < 0) {
                 showCustomAlert("Error", 'Please enter a valid Distance from Fixed Bearing (m).');
                 return;
             }
-            if (dir === "" || isNaN(Number(dir)) || Number(dir) < 0 || Number(dir) > 360) {
-                showCustomAlert("Error", 'Please enter a valid Direction from Fixed Bearing to Rover (0–360 degrees).');
+            if (!axisEnableChecked) {
+                showCustomAlert("Error", 'Temperature correction needs the Deviation Reporting Axis. Please enable it and '
+                        + 'enter the Reference Axis Azimuth from the fixed bearing towards the rover.');
                 return;
             }
             if (tempRefMode === 'manual' && (r === "" || isNaN(Number(r)))) {
@@ -832,12 +828,10 @@ function saveMainConfiguration() {
                 return;
             }
             tempDistance = d;
-            tempDirection = dir;
             tempRefTemp = (r === "" || isNaN(Number(r))) ? (tempRefTemp || "0") : r;
             tempCoeff = c;
         } else {
             tempDistance = tempDistance || "0";
-            tempDirection = tempDirection || "0";
             tempRefTemp = tempRefTemp || "0";
             tempCoeff = tempCoeff || "0";
         }
@@ -931,7 +925,6 @@ function saveMainConfiguration() {
             encodeData("tempDistance", tempDistance) + "&" +
             encodeData("tempRefTemp", tempRefTemp) + "&" +
             encodeData("tempCoeff", tempCoeff) + "&" +
-            encodeData("tempDirection", tempDirection) + "&" +
             encodeData("tempRefMode", tempRefMode) + "&" +
             encodeData("tempBaselineTemp", tempBaselineTemp) + "&" +
             encodeData("debugEnable", debugEnable) + "&" +
@@ -1332,6 +1325,16 @@ function saveHotspot() {
 }
 
 window.addEventListener('load', loadHotspot);
+
+// ---- Test Communication (2 min) notes ----
+function updateTestModeNotes() {
+    [['averageDelay', 'baseTestNote'], ['baseReading', 'roverTestNote']].forEach(([sel, note]) => {
+        const s = document.getElementById(sel), n = document.getElementById(note);
+        if (s && n)
+            n.style.display = (s.value === 'test2min') ? 'block' : 'none';
+    });
+}
+window.addEventListener('load', () => setTimeout(updateTestModeNotes, 1500));   // after the config is loaded
 
 // ---- Internet via Wi-Fi ----
 function loadWifiInternet() {
