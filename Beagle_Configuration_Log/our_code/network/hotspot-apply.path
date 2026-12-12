@@ -1,0 +1,10 @@
+[Unit]
+Description=Watch the hotspot password (web UI) and the device serial number
+
+[Path]
+PathChanged=/home/debian/gnss/config/hotspot.txt
+PathChanged=/home/debian/gnss/.sys_cal.dat
+Unit=hotspot-apply.service
+
+[Install]
+WantedBy=multi-user.target

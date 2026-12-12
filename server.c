@@ -991,6 +991,95 @@ void save_to_file(const char *filename, const char *data) {
     write_log(msg);
 }
 
+/* Copy the value of "key" from an already-decoded "a=1&b=2" form body. Empty if absent. */
+static void form_value(const char *form, const char *key, char *out, size_t out_size) {
+    size_t klen = strlen(key);
+    const char *p = form;
+    out[0] = '\0';
+    while (p && *p) {
+        if (strncmp(p, key, klen) == 0 && p[klen] == '=') {
+            const char *v = p + klen + 1;
+            size_t n = strcspn(v, "&\r\n");
+            if (n >= out_size) n = out_size - 1;
+            memcpy(out, v, n);
+            out[n] = '\0';
+            return;
+        }
+        p = strchr(p, '&');
+        if (p) p++;
+    }
+}
+
+/* Strict dotted-quad IPv4 (digits and dots only, each part 0..255). */
+static int valid_ipv4(const char *s) {
+    int parts = 0;
+    const char *p = s;
+    if (!s || !*s || strlen(s) > 15) return 0;
+    while (parts < 4) {
+        int v = 0, digits = 0;
+        if (!isdigit((unsigned char)*p)) return 0;
+        while (isdigit((unsigned char)*p)) {
+            v = v * 10 + (*p - '0');
+            if (++digits > 3 || v > 255) return 0;
+            p++;
+        }
+        parts++;
+        if (parts < 4) {
+            if (*p != '.') return 0;
+            p++;
+        }
+    }
+    return *p == '\0';
+}
+
+/* Contiguous subnet mask between /8 and /30. */
+static int valid_netmask(const char *s) {
+    unsigned int a, b, c, d;
+    if (!valid_ipv4(s) || sscanf(s, "%u.%u.%u.%u", &a, &b, &c, &d) != 4) return 0;
+    unsigned int m = (a << 24) | (b << 16) | (c << 8) | d;
+    int prefix = 0;
+    while (prefix < 32 && (m & (0x80000000u >> prefix))) prefix++;
+    if (prefix < 32 && (m << prefix) != 0) return 0;
+    return prefix >= 8 && prefix <= 30;
+}
+
+/* Raw (still URL-encoded) value of key in "k1=v1&k2=v2"; "" if absent. */
+static void raw_form_value(const char *data, const char *key, char *out, size_t size)
+{
+    size_t klen = strlen(key);
+    const char *p = data;
+    out[0] = '\0';
+    while (p && *p) {
+        if (strncmp(p, key, klen) == 0 && p[klen] == '=') {
+            size_t n = strcspn(p + klen + 1, "&\r\n");
+            if (n >= size) n = size - 1;
+            memcpy(out, p + klen + 1, n);
+            out[n] = '\0';
+            return;
+        }
+        p = strchr(p, '&');
+        if (p) p++;
+    }
+}
+
+/* Percent-encode everything except letters, digits and -._~ */
+static void urlencode_value(const char *in, char *out, size_t size)
+{
+    static const char hex[] = "0123456789ABCDEF";
+    size_t j = 0;
+    for (; *in && j + 4 < size; in++) {
+        unsigned char c = (unsigned char)*in;
+        if (isalnum(c) || c == '-' || c == '.' || c == '_' || c == '~') {
+            out[j++] = (char)c;
+        } else {
+            out[j++] = '%';
+            out[j++] = hex[c >> 4];
+            out[j++] = hex[c & 15];
+        }
+    }
+    out[j] = '\0';
+}
+
 // Handle POST
 void handle_post(socket_t client_sock, const char *path, char *body) {
     char decoded[BUFFER_SIZE];
@@ -1003,25 +1092,146 @@ void handle_post(socket_t client_sock, const char *path, char *body) {
     } else if (strcmp(path, "/save_password") == 0) {
         save_to_file(CONFIG_DIR "password.txt", decoded);
     } else if (strcmp(path, "/save_wifi") == 0) {
-        save_to_file(CONFIG_DIR "wifi_setting.txt", decoded);
-    } else if (strcmp(path, "/save_ip_setting") == 0) {
-        // Extract ip from "ip=x.x.x.x&port=2000" and save as "x.x.x.x:2000" (port is fixed)
-        char ip_val[64] = {0};
-        char *ip_start = strstr(decoded, "ip=");
-        if (ip_start) {
-            ip_start += 3;
-            char *amp = strchr(ip_start, '&');
-            if (amp) {
-                int len = (int)(amp - ip_start);
-                if (len > 0 && len < (int)sizeof(ip_val))
-                    strncpy(ip_val, ip_start, len);
-            } else {
-                strncpy(ip_val, ip_start, sizeof(ip_val) - 1);
+        /*
+         * Internet via Wi-Fi: "wifiSSID=<enc>&wifiPassword=<enc>" (raw body).
+         * Empty SSID = Wi-Fi internet off. Empty password with the same SSID =
+         * keep the saved password. Stored URL-encoded (wifi_connect decodes it),
+         * so '&' or '=' in a password cannot break the file.
+         */
+        char enc[256], ssid[128] = {0}, pass[256] = {0};
+        raw_form_value(body, "wifiSSID", enc, sizeof(enc));
+        urldecode(enc, ssid);
+        raw_form_value(body, "wifiPassword", enc, sizeof(enc));
+        urldecode(enc, pass);
+
+        if (ssid[0] && !pass[0]) {             /* keep the saved password for the same network */
+            char old[1024] = {0};
+            FILE *of = fopen(CONFIG_DIR "wifi_setting.txt", "r");
+            if (of) {
+                size_t n = fread(old, 1, sizeof(old) - 1, of);
+                old[n] = '\0';
+                fclose(of);
+                char old_ssid[128] = {0};
+                raw_form_value(old, "wifiSSID", enc, sizeof(enc));
+                urldecode(enc, old_ssid);
+                if (strcmp(old_ssid, ssid) == 0) {
+                    raw_form_value(old, "wifiPassword", enc, sizeof(enc));
+                    urldecode(enc, pass);
+                }
             }
         }
-        char ip_port_str[128];
-        snprintf(ip_port_str, sizeof(ip_port_str), "%s:2000", ip_val);
-        save_to_file(CONFIG_DIR "ip_port.txt", ip_port_str);
+
+        size_t sl = strlen(ssid), pl = strlen(pass);
+        int ok = (sl <= 32) && (pl == 0 || (pl >= 8 && pl <= 63));
+        for (size_t i = 0; ok && i < sl; i++)
+            if ((unsigned char)ssid[i] < 0x20 || (unsigned char)ssid[i] > 0x7E) ok = 0;
+        for (size_t i = 0; ok && i < pl; i++)
+            if ((unsigned char)pass[i] < 0x20 || (unsigned char)pass[i] > 0x7E) ok = 0;
+        if (!ok) {
+            const char *resp = "HTTP/1.1 400 Bad Request\r\nContent-Type: text/plain\r\n\r\n"
+                               "Wi-Fi name must be 1-32 characters and password 8-63 characters (or empty for an open network)";
+            send(client_sock, resp, (int)strlen(resp), 0);
+            return;
+        }
+
+        char ssid_enc[512], pass_enc[512];
+        urlencode_value(ssid, ssid_enc, sizeof(ssid_enc));
+        urlencode_value(pass, pass_enc, sizeof(pass_enc));
+        ensure_dir(CONFIG_DIR);
+        FILE *fp = fopen(CONFIG_DIR "wifi_setting.txt", "w");      /* no update.flag: not a GNSS setting */
+        if (!fp) {
+            const char *resp = "HTTP/1.1 500 Internal Server Error\r\nContent-Type: text/plain\r\n\r\nCannot write wifi_setting.txt";
+            send(client_sock, resp, (int)strlen(resp), 0);
+            return;
+        }
+        fprintf(fp, "wifiSSID=%s&wifiPassword=%s\n", ssid_enc, pass_enc);
+        fclose(fp);
+        write_log(sl ? "Internet via Wi-Fi network changed from the web UI" : "Internet via Wi-Fi turned off from the web UI");
+    } else if (strcmp(path, "/save_ip_setting") == 0) {
+        /*
+         * Ethernet IP settings: "ip=..&port=2000&mask=..&gw=..&dns=.."
+         * Written to ip_setting.txt, which is what /opt/gnss/ip_manager (root) reads.
+         * ip-manager-apply.path notices the change and applies it to eth0, then
+         * ip_manager itself updates ip_port.txt and restarts gnss.service.
+         * Every value is validated here (digits/dots only) because ip_manager
+         * builds root shell commands from them.
+         */
+        char ip_val[64] = {0}, mask_val[64] = {0}, gw_val[64] = {0}, dns_val[64] = {0};
+        form_value(decoded, "ip", ip_val, sizeof(ip_val));
+        form_value(decoded, "mask", mask_val, sizeof(mask_val));
+        form_value(decoded, "gw", gw_val, sizeof(gw_val));
+        form_value(decoded, "dns", dns_val, sizeof(dns_val));
+        if (mask_val[0] == '\0') snprintf(mask_val, sizeof(mask_val), "255.255.255.0");
+
+        const char *err = NULL;
+        if (!valid_ipv4(ip_val)) err = "Invalid IP address";
+        else if (!valid_netmask(mask_val)) err = "Invalid subnet mask";
+        else if (gw_val[0] && !valid_ipv4(gw_val)) err = "Invalid gateway";
+        else if (dns_val[0] && !valid_ipv4(dns_val)) err = "Invalid DNS server";
+        if (err) {
+            char resp[160];
+            snprintf(resp, sizeof(resp), "HTTP/1.1 400 Bad Request\r\nContent-Type: text/plain\r\n\r\n%s", err);
+            send(client_sock, resp, (int)strlen(resp), 0);
+            return;
+        }
+
+        ensure_dir(CONFIG_DIR);
+        FILE *fp = fopen(CONFIG_DIR "ip_setting.txt", "w");      /* no update.flag: ip_manager restarts gnss */
+        if (!fp) {
+            const char *resp = "HTTP/1.1 500 Internal Server Error\r\nContent-Type: text/plain\r\n\r\nCannot write ip_setting.txt";
+            send(client_sock, resp, (int)strlen(resp), 0);
+            return;
+        }
+        fprintf(fp, "%s:2000\nnetmask=%s\ngateway=%s\ndns=%s\n", ip_val, mask_val, gw_val, dns_val);
+        fclose(fp);
+
+        char msg[256];
+        snprintf(msg, sizeof(msg), "Ethernet IP settings saved: %s mask %s gw %s dns %s",
+                 ip_val, mask_val, gw_val[0] ? gw_val : "-", dns_val[0] ? dns_val : "-");
+        write_log(msg);
+    } else if (strcmp(path, "/save_hotspot") == 0) {
+        /*
+         * Hotspot password: "password=<url-encoded>". Parsed from the RAW body (a
+         * password may contain '&' or '='), then URL-decoded and validated as a
+         * WPA2 passphrase (8-63 printable characters, so no newline can reach
+         * hostapd.conf). Saved to hotspot.txt; hotspot-apply.path applies it.
+         */
+        char enc[256] = {0}, pass[256] = {0};
+        const char *p = body;
+        while (p && *p) {
+            if (strncmp(p, "password=", 9) == 0) {
+                size_t n = strcspn(p + 9, "&\r\n");
+                if (n >= sizeof(enc)) n = sizeof(enc) - 1;
+                memcpy(enc, p + 9, n);
+                enc[n] = '\0';
+                break;
+            }
+            p = strchr(p, '&');
+            if (p) p++;
+        }
+        urldecode(enc, pass);
+
+        size_t plen = strlen(pass);
+        int ok = (plen >= 8 && plen <= 63);
+        for (size_t i = 0; ok && i < plen; i++)
+            if ((unsigned char)pass[i] < 0x20 || (unsigned char)pass[i] > 0x7E) ok = 0;
+        if (!ok) {
+            const char *resp = "HTTP/1.1 400 Bad Request\r\nContent-Type: text/plain\r\n\r\n"
+                               "Password must be 8-63 characters (letters, digits, symbols; no special characters like accents)";
+            send(client_sock, resp, (int)strlen(resp), 0);
+            return;
+        }
+
+        ensure_dir(CONFIG_DIR);
+        FILE *fp = fopen(CONFIG_DIR "hotspot.txt", "w");          /* no update.flag: not a GNSS setting */
+        if (!fp) {
+            const char *resp = "HTTP/1.1 500 Internal Server Error\r\nContent-Type: text/plain\r\n\r\nCannot write hotspot.txt";
+            send(client_sock, resp, (int)strlen(resp), 0);
+            return;
+        }
+        fprintf(fp, "password=%s\n", pass);
+        fclose(fp);
+        write_log("Wi-Fi hotspot password changed from the web UI");
     } else if (strcmp(path, "/save_serial") == 0) {
         // ---- WRITE-ONCE CHECK: If serial already exists and is valid, REJECT ----
         int lock_status = is_serial_locked();
@@ -1121,27 +1331,60 @@ void handle_client(socket_t client_sock) {
         }
 
     } else if (strncmp(buffer + 4, "/load_wifi", 10) == 0) {
+        /* Report only the saved network name (never the password). */
+        char raw[1024] = {0}, enc[256], ssid[128] = {0}, out[300];
+        FILE *wf = fopen(CONFIG_DIR "wifi_setting.txt", "r");
+        if (wf) {
+            size_t n = fread(raw, 1, sizeof(raw) - 1, wf);
+            raw[n] = '\0';
+            fclose(wf);
+            raw_form_value(raw, "wifiSSID", enc, sizeof(enc));
+            urldecode(enc, ssid);
+            raw_form_value(raw, "wifiPassword", enc, sizeof(enc));
+        } else {
+            enc[0] = '\0';
+        }
+        int olen = snprintf(out, sizeof(out), "ssid=%s\nhas_password=%d\n", ssid, enc[0] ? 1 : 0);
+        char header[256];
+        snprintf(header, sizeof(header),
+                 "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nCache-Control: no-store\r\nContent-Length: %d\r\n\r\n", olen);
+        send(client_sock, header, (int)strlen(header), 0);
+        send(client_sock, out, olen, 0);
 
-        size_t len;
-        char *data = read_file_to_buffer(CONFIG_DIR "wifi_setting.txt", &len);
-
-        if (!data) {
+    } else if (strncmp(buffer + 4, "/load_hotspot", 13) == 0) {
+        /* Report only the hotspot NAME (never the password) from hostapd.conf. */
+        char ssid[96] = {0};
+        FILE *hf = fopen("/etc/hostapd/hostapd.conf", "r");
+        if (hf) {
+            char hl[256];
+            while (fgets(hl, sizeof(hl), hf)) {
+                if (strncmp(hl, "ssid=", 5) == 0) {
+                    hl[strcspn(hl, "\r\n")] = '\0';
+                    snprintf(ssid, sizeof(ssid), "%s", hl + 5);
+                    break;
+                }
+            }
+            fclose(hf);
+        }
+        if (ssid[0] == '\0') {
             const char *resp = "HTTP/1.1 404 Not Found\r\nContent-Type: text/plain\r\n\r\nNO_DATA";
             send(client_sock, resp, (int)strlen(resp), 0);
         } else {
-            char header[256];
-            snprintf(header, sizeof(header),
-                     "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: %zu\r\n\r\n",
-                     len);
-            send(client_sock, header, (int)strlen(header), 0);
-            send(client_sock, data, (int)len, 0);
-            free(data);
+            char out[160], hdr[160];
+            int n = snprintf(out, sizeof(out), "ssid=%s", ssid);
+            snprintf(hdr, sizeof(hdr),
+                     "HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nCache-Control: no-store\r\nContent-Length: %d\r\n\r\n", n);
+            send(client_sock, hdr, (int)strlen(hdr), 0);
+            send(client_sock, out, n, 0);
         }
-
     } else if (strncmp(buffer + 4, "/load_ip_setting", 16) == 0) {
 
+        /* ip_setting.txt holds IP:PORT + netmask/gateway/dns; fall back to the
+           older single-line ip_port.txt if it does not exist yet. */
         size_t len;
-        char *data = read_file_to_buffer(CONFIG_DIR "ip_port.txt", &len);
+        char *data = read_file_to_buffer(CONFIG_DIR "ip_setting.txt", &len);
+        if (!data)
+            data = read_file_to_buffer(CONFIG_DIR "ip_port.txt", &len);
 
         if (!data) {
             const char *resp = "HTTP/1.1 404 Not Found\r\nContent-Type: text/plain\r\n\r\nNO_DATA";

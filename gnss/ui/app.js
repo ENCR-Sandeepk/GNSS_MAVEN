@@ -1148,19 +1148,32 @@ function loadIpSetting() {
                 if (txt.trim().startsWith('<'))
                     return;
 
-                const parts = txt.trim().split(':');
-                if (parts.length >= 1) {
-                    const savedIp = parts[0];
-                    const savedPort = '2000';
+                // Line 1: "IP:PORT"; following lines (newer format): netmask= / gateway= / dns=
+                const lines = txt.trim().split(/\r?\n/);
+                const savedIp = (lines[0] || '').split(':')[0].trim();
+                const opt = {};
+                lines.slice(1).forEach(l => {
+                    const i = l.indexOf('=');
+                    if (i > 0)
+                        opt[l.slice(0, i).trim()] = l.slice(i + 1).trim();
+                });
 
-                    if (savedIp && document.getElementById('ipSettingAddress'))
-                        document.getElementById('ipSettingAddress').value = savedIp;
+                if (savedIp && document.getElementById('ipSettingAddress'))
+                    document.getElementById('ipSettingAddress').value = savedIp;
+                if (document.getElementById('ipSettingMask'))
+                    document.getElementById('ipSettingMask').value = opt.netmask || '255.255.255.0';
+                if (document.getElementById('ipSettingGateway'))
+                    document.getElementById('ipSettingGateway').value = opt.gateway || '';
+                if (document.getElementById('ipSettingDns'))
+                    document.getElementById('ipSettingDns').value = opt.dns || '';
 
+                if (savedIp) {
                     var statusDiv = document.getElementById('ipSettingStatus');
                     statusDiv.style.display = 'block';
                     statusDiv.style.background = '#d4edda';
                     statusDiv.style.color = '#155724';
-                    statusDiv.textContent = 'Current Setting: ' + savedIp + ':' + savedPort;
+                    statusDiv.textContent = 'Current Ethernet IP: ' + savedIp + '  /  ' + (opt.netmask || '255.255.255.0')
+                            + (opt.gateway ? '   Gateway: ' + opt.gateway : '');
                 }
             })
             .catch(function () {
@@ -1179,11 +1192,62 @@ function saveIpSetting() {
 
     var ipPattern = /^(25[0-5]|2[0-4]\d|1\d{2}|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d{2}|[1-9]?\d)){3}$/;
     if (!ipPattern.test(ipAddr)) {
-        showCustomAlert("Error", "Please enter a valid IP address (e.g., 192.168.1.60).");
+        showCustomAlert("Error", "Please enter a valid IP address (e.g., 192.168.10.100).");
         return;
     }
 
-    var data = encodeData('ip', ipAddr) + '&' + encodeData('port', portNum);
+    var mask = (document.getElementById('ipSettingMask').value || '255.255.255.0').trim();
+    var gw = document.getElementById('ipSettingGateway').value.trim();
+    var dns = document.getElementById('ipSettingDns').value.trim();
+
+    var toInt = function (s) {
+        return s.split('.').reduce(function (a, o) {
+            return ((a << 8) >>> 0) + parseInt(o, 10);
+        }, 0) >>> 0;
+    };
+    if (!ipPattern.test(mask)) {
+        showCustomAlert("Error", "Please enter a valid Subnet Mask (e.g., 255.255.255.0).");
+        return;
+    }
+    var m = toInt(mask), prefix = 0;
+    while (prefix < 32 && (m & (0x80000000 >>> prefix)))
+        prefix++;
+    if ((prefix < 32 && ((m << prefix) >>> 0) !== 0) || prefix < 8 || prefix > 30) {
+        showCustomAlert("Error", "Subnet Mask is not valid (use e.g. 255.255.255.0).");
+        return;
+    }
+    var ipI = toInt(ipAddr);
+    var first = ipI >>> 24;
+    if (first === 0 || first === 127 || first >= 224) {
+        showCustomAlert("Error", "This IP address cannot be used.");
+        return;
+    }
+    if ((ipI & 0xFFFFFF00) >>> 0 === toInt('192.168.50.0')) {
+        showCustomAlert("Error", "192.168.50.x is reserved for the Wi-Fi hotspot. Please choose another IP.");
+        return;
+    }
+    var host = (ipI & ~m) >>> 0;
+    if (host === 0 || host === ((~m) >>> 0)) {
+        showCustomAlert("Error", "That IP is the network/broadcast address for this subnet. Please choose another.");
+        return;
+    }
+    if (gw) {
+        if (!ipPattern.test(gw)) {
+            showCustomAlert("Error", "Please enter a valid Gateway, or leave it blank.");
+            return;
+        }
+        if (((toInt(gw) & m) >>> 0) !== ((ipI & m) >>> 0) || toInt(gw) === ipI) {
+            showCustomAlert("Error", "The Gateway must be in the same subnet as the IP address.");
+            return;
+        }
+    }
+    if (dns && !ipPattern.test(dns)) {
+        showCustomAlert("Error", "Please enter a valid DNS Server, or leave it blank.");
+        return;
+    }
+
+    var data = encodeData('ip', ipAddr) + '&' + encodeData('port', portNum) + '&' + encodeData('mask', mask)
+            + '&' + encodeData('gw', gw) + '&' + encodeData('dns', dns);
 
     fetch('/save_ip_setting', {
         method: 'POST',
@@ -1191,15 +1255,22 @@ function saveIpSetting() {
         body: data
     })
             .then(function (res) {
-                return res.text();
+                return res.text().then(function (t) {
+                    if (!res.ok)
+                        throw new Error(t);
+                    return t;
+                });
             })
             .then(function (msg) {
-                showCustomAlert("Success", "IP settings saved successfully!");
+                showCustomAlert("Saved",
+                        "The board is applying the new Ethernet IP now (about 10 seconds); data logging restarts briefly.\n\n"
+                        + "If you are connected by cable, open http://" + ipAddr + ":8080 to continue.\n"
+                        + "Fallback (always available): http://10.10.0.1:8080");
                 var statusDiv = document.getElementById('ipSettingStatus');
                 statusDiv.style.display = 'block';
                 statusDiv.style.background = '#d4edda';
                 statusDiv.style.color = '#155724';
-                statusDiv.textContent = 'Current Setting: ' + ipAddr + ':' + portNum;
+                statusDiv.textContent = 'Current Ethernet IP: ' + ipAddr + '  /  ' + mask + (gw ? '   Gateway: ' + gw : '');
             })
             .catch(function (err) {
                 showCustomAlert("Error", "Failed to save IP settings: " + err);
@@ -1207,3 +1278,113 @@ function saveIpSetting() {
 }
 
 window.addEventListener('load', loadIpSetting);
+
+// ---- Wi-Fi Hotspot ----
+function loadHotspot() {
+    fetch('/load_hotspot', {cache: 'no-store'})
+            .then(r => (r.ok ? r.text() : ''))
+            .then(t => {
+                const el = document.getElementById('hotspotSsid');
+                if (!el)
+                    return;
+                const m = /^ssid=(.*)$/m.exec((t || '').trim());
+                el.textContent = (m && m[1]) ? m[1] : 'unknown';   // textContent: no HTML injection
+            })
+            .catch(() => {});
+}
+
+function saveHotspot() {
+    const p1 = document.getElementById('hotspotPassword').value;
+    const p2 = document.getElementById('hotspotPassword2').value;
+    if (!p1 && !p2) {
+        showCustomAlert("Info", "Password not changed (both fields are empty).");
+        return;
+    }
+    if (p1.length < 8 || p1.length > 63) {
+        showCustomAlert("Error", "The hotspot password must be 8 to 63 characters.");
+        return;
+    }
+    if (!/^[\x20-\x7E]+$/.test(p1)) {
+        showCustomAlert("Error", "Use only standard letters, digits and symbols in the password.");
+        return;
+    }
+    if (p1 !== p2) {
+        showCustomAlert("Error", "The two passwords do not match.");
+        return;
+    }
+    fetch('/save_hotspot', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+        body: encodeData('password', p1)
+    })
+            .then(res => res.text().then(t => {
+                    if (!res.ok)
+                        throw new Error(t);
+                    return t;
+                }))
+            .then(() => {
+                document.getElementById('hotspotPassword').value = '';
+                document.getElementById('hotspotPassword2').value = '';
+                showCustomAlert("Saved", "Hotspot password saved. The hotspot restarts in a few seconds; "
+                        + "reconnect your phone with the new password.");
+            })
+            .catch(err => showCustomAlert("Error", "Failed to save hotspot password: " + err.message));
+}
+
+window.addEventListener('load', loadHotspot);
+
+// ---- Internet via Wi-Fi ----
+function loadWifiInternet() {
+    fetch('/load_wifi', {cache: 'no-store'})
+            .then(r => (r.ok ? r.text() : ''))
+            .then(t => {
+                const el = document.getElementById('wifiCurrent');
+                if (!el)
+                    return;
+                const m = /^ssid=(.*)$/m.exec(t || '');
+                const ssid = m ? m[1] : '';
+                el.textContent = ssid ? ssid : 'none (Wi-Fi internet off)';   // textContent: no HTML injection
+                document.getElementById('wifiSSID').value = ssid;
+            })
+            .catch(() => {});
+}
+
+function postWifiInternet(ssid, pass, okMsg) {
+    fetch('/save_wifi', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+        body: encodeData('wifiSSID', ssid) + '&' + encodeData('wifiPassword', pass)
+    })
+            .then(res => res.text().then(t => {
+                    if (!res.ok)
+                        throw new Error(t);
+                    return t;
+                }))
+            .then(() => {
+                document.getElementById('wifiPassword').value = '';
+                loadWifiInternet();
+                showCustomAlert("Saved", okMsg);
+            })
+            .catch(err => showCustomAlert("Error", "Failed to save Wi-Fi network: " + err.message));
+}
+
+function saveWifiInternet() {
+    const ssid = document.getElementById('wifiSSID').value.trim();
+    const pass = document.getElementById('wifiPassword').value;
+    if (!ssid || ssid.length > 32 || !/^[\x20-\x7E]+$/.test(ssid)) {
+        showCustomAlert("Error", "Enter the Wi-Fi network name (1 to 32 standard characters).");
+        return;
+    }
+    if (pass && (pass.length < 8 || pass.length > 63 || !/^[\x20-\x7E]+$/.test(pass))) {
+        showCustomAlert("Error", "The Wi-Fi password must be 8 to 63 standard characters.");
+        return;
+    }
+    postWifiInternet(ssid, pass, "Wi-Fi network saved. The device connects within about a minute "
+            + "and then uses Wi-Fi for internet.");
+}
+
+function turnOffWifiInternet() {
+    postWifiInternet('', '', "Wi-Fi internet turned off. Ethernet / USB-Ethernet / Modem are used for internet.");
+}
+
+window.addEventListener('load', loadWifiInternet);

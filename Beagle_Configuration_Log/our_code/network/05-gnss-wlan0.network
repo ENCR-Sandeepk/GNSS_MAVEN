@@ -1,0 +1,9 @@
+# Feature 3 - wlan0 (internet via Wi-Fi) is handled by NetworkManager.
+# This file is read BEFORE the original wlan0.network, so systemd-networkd
+# leaves wlan0 alone and does not start a second DHCP client on it.
+# The original wlan0.network is not modified.
+[Match]
+Name=wlan0
+
+[Link]
+Unmanaged=yes

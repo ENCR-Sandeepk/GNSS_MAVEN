@@ -1,0 +1,10 @@
+[Unit]
+Description=Watch the Ethernet IP settings saved from the web UI
+
+[Path]
+# Fires when the web UI (gnss_gui_server) finishes writing this file.
+PathChanged=/home/debian/gnss/config/ip_setting.txt
+Unit=ip-manager-apply.service
+
+[Install]
+WantedBy=multi-user.target

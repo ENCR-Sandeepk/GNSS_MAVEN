@@ -1,0 +1,14 @@
+[Unit]
+Description=Apply hotspot name/password and restart the hotspot
+# The original gnss-wifi-setup.service (boot-time) is left unchanged; this unit
+# runs the same program again when the UI saves a password or the serial changes.
+
+[Service]
+Type=oneshot
+WorkingDirectory=/home/debian
+ExecStartPre=/bin/sleep 1
+ExecStart=/home/debian/wifi_setup/wifi_setup
+# Only restart the hotspot when wifi_setup succeeded.
+ExecStartPost=/bin/systemctl restart hostapd.service
+StandardOutput=journal
+StandardError=journal

@@ -102,7 +102,7 @@
                                     <label for="resetBaseCoordinates">Reset Base Co-ordinates</label>
                                 </div>
 
-                                <label for="averageDelay">Average Delay (Change requires base reset.)</label>
+                                <label for="averageDelay">Base Line Time Duration (Change requires : Reset Base Co-ordinates.)</label>
                                 <select id="averageDelay">
                                     <option value="1hr">1 hour</option>
                                     <option value="2hr">2 hours</option>
@@ -189,7 +189,7 @@
                     </div>
 
                     <div id="serverSetting">
-                        <div class="section-title">Server Settings</div>
+                        <div class="section-title">NTRIP Server Settings</div>
 
                         <div class="form-group">
                             <label for="ipServer">IP Server</label>
@@ -217,7 +217,7 @@
                         </div>
 
                         <!-- FTP Settings: shared by rover (CSV upload) and base (config backup) -->
-                        <div class="section-title">FTP Settings</div>
+                        <div class="section-title">FTP Server Settings</div>
 
                         <div class="checkbox-wrapper">
                             <input type="checkbox" id="ftpUploadEnable" />
@@ -463,14 +463,36 @@
 
                 <!-- IP Settings Section -->
                 <div class="settings-section">
-                    <div class="section-title">IP Settings</div>
+                    <div class="section-title">Ethernet IP Settings</div>
 
                     <div id="ipSettingStatus"
                          style="display:none; padding:10px; border-radius:8px; margin-bottom:12px; font-size:13px;"></div>
 
                     <div class="form-group">
                         <label for="ipSettingAddress">IP Address</label>
-                        <input type="text" id="ipSettingAddress" placeholder="e.g., 192.168.1.60" />
+                        <input type="text" id="ipSettingAddress" placeholder="e.g., 192.168.10.100" />
+                    </div>
+
+                    <div class="form-group">
+                        <label for="ipSettingMask">Subnet Mask</label>
+                        <input type="text" id="ipSettingMask" value="255.255.255.0" placeholder="e.g., 255.255.255.0" />
+                    </div>
+
+                    <div class="form-group">
+                        <label for="ipSettingGateway">Gateway <span style="color:#8a93a0;font-weight:normal;">(optional)</span></label>
+                        <input type="text" id="ipSettingGateway" placeholder="Leave blank when connected directly to a PC" />
+                    </div>
+
+                    <div class="form-group">
+                        <label for="ipSettingDns">DNS Server <span style="color:#8a93a0;font-weight:normal;">(optional)</span></label>
+                        <input type="text" id="ipSettingDns" placeholder="e.g., 8.8.8.8" />
+                    </div>
+
+                    <div style="background:#fff6da;border-left:4px solid #e0a800;padding:9px 12px;border-radius:6px;font-size:12.5px;color:#5a4a00;line-height:1.5;margin-bottom:14px;">
+                        Set a <b>Gateway</b> only when the Ethernet port is connected to a router that provides internet;
+                        it then takes priority over the modem. Leave it blank for a direct PC connection.<br>
+                        The fallback address <b>10.10.0.1</b> always stays active: if the new IP is wrong, set your PC to
+                        10.10.0.x and open <b>http://10.10.0.1:8080</b>.
                     </div>
 
                     <div class="form-group">
@@ -479,7 +501,66 @@
                                style="background:#f0f0f0; color:#666; cursor:not-allowed;" />
                     </div>
 
-                    <button type="button" class="section-save-btn" onclick="saveIpSetting()">Save IP Settings</button>
+                    <button type="button" class="section-save-btn" onclick="saveIpSetting()">Save Ethernet Settings</button>
+                </div>
+
+                <!-- Wi-Fi Hotspot Section -->
+                <div class="settings-section">
+                    <div class="section-title">Wi-Fi Hotspot</div>
+
+                    <div style="background:#eef0ff;border-left:4px solid #667eea;padding:10px 12px;border-radius:6px;font-size:13px;color:#3a4653;line-height:1.6;margin-bottom:14px;">
+                        Hotspot name: <b id="hotspotSsid">&ndash;</b><br>
+                        To configure from a phone: connect to this Wi-Fi network, then open
+                        <b>http://192.168.50.1:8080</b><br>
+                        <span style="color:#6b7684;font-size:12px;">The name is the device serial number, or <b>GNSS</b> if no serial number is set.</span>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="hotspotPassword">New Hotspot Password</label>
+                        <input type="password" id="hotspotPassword" placeholder="8-63 characters" autocomplete="new-password" />
+                    </div>
+
+                    <div class="form-group">
+                        <label for="hotspotPassword2">Confirm Password</label>
+                        <input type="password" id="hotspotPassword2" placeholder="Type it again" autocomplete="new-password" />
+                    </div>
+
+                    <div style="background:#fff6da;border-left:4px solid #e0a800;padding:9px 12px;border-radius:6px;font-size:12.5px;color:#5a4a00;line-height:1.5;margin-bottom:14px;">
+                        Saving restarts the hotspot. Any phone connected to it is disconnected and must reconnect with the
+                        new password. Leave both fields empty to keep the current password.
+                    </div>
+
+                    <button type="button" class="section-save-btn" onclick="saveHotspot()">Save Hotspot Password</button>
+                </div>
+
+                <!-- Internet via Wi-Fi Section -->
+                <div class="settings-section">
+                    <div class="section-title">Internet via Wi-Fi</div>
+
+                    <div style="background:#eef0ff;border-left:4px solid #667eea;padding:10px 12px;border-radius:6px;font-size:13px;color:#3a4653;line-height:1.6;margin-bottom:14px;">
+                        Saved network: <b id="wifiCurrent">&ndash;</b><br>
+                        <span style="color:#6b7684;font-size:12px;">The device joins this router / mobile hotspot for internet.
+                        Order used: <b>Wi-Fi</b> &rarr; Ethernet &rarr; USB-Ethernet &rarr; Modem. If Wi-Fi is not available,
+                        the next one is used automatically.</span>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="wifiSSID">Wi-Fi Network Name (SSID)</label>
+                        <input type="text" id="wifiSSID" maxlength="32" placeholder="Router / phone hotspot name" autocomplete="off" />
+                    </div>
+
+                    <div class="form-group">
+                        <label for="wifiPassword">Wi-Fi Password</label>
+                        <input type="password" id="wifiPassword" maxlength="63" placeholder="8-63 characters" autocomplete="new-password" />
+                    </div>
+
+                    <div style="background:#fff6da;border-left:4px solid #e0a800;padding:9px 12px;border-radius:6px;font-size:12.5px;color:#5a4a00;line-height:1.5;margin-bottom:14px;">
+                        Leave the password empty to keep the saved password of the same network.
+                        To stop using Wi-Fi for internet, press <b>Turn Off</b>.
+                    </div>
+
+                    <button type="button" class="section-save-btn" onclick="saveWifiInternet()">Save Wi-Fi Network</button>
+                    <button type="button" class="section-save-btn" style="background:#8a94a6;margin-left:8px;" onclick="turnOffWifiInternet()">Turn Off</button>
                 </div>
 
             </div>

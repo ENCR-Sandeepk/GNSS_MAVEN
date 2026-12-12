@@ -1,0 +1,12 @@
+[Unit]
+Description=Apply Ethernet IP settings saved from the web UI
+# The original ip-manager.service (boot-time) is left unchanged; this unit
+# only runs the same program again when the UI saves new settings.
+
+[Service]
+Type=oneshot
+# Small delay so the file is fully written before it is read.
+ExecStartPre=/bin/sleep 1
+ExecStart=/opt/gnss/ip_manager
+StandardOutput=journal
+StandardError=journal

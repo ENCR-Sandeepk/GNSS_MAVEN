@@ -1,0 +1,670 @@
+
+=================== SYSTEM ===================
+
+$ date -u
+Thu Aug 27 10:18:59 UTC 2026
+
+$ uname -a
+Linux BeagleBone 6.12.43-ti-arm64-r53 #1 SMP PREEMPT_RT Thu Sep  4 17:49:23 UTC 2025 aarch64 GNU/Linux
+
+$ cat /etc/os-release | head -5
+PRETTY_NAME="Debian GNU/Linux 12 (bookworm)"
+NAME="Debian GNU/Linux"
+VERSION_ID="12"
+VERSION="12 (bookworm)"
+VERSION_CODENAME=bookworm
+
+$ uptime
+ 15:48:59 up  5:01,  2 users,  load average: 1.27, 0.86, 0.64
+
+=================== INTERFACES / ADDRESSES / ROUTES ===================
+
+$ ip -br link
+lo               UNKNOWN        00:00:00:00:00:00 <LOOPBACK,UP,LOWER_UP> 
+dummy0           UNKNOWN        96:fb:cf:46:bf:1c <BROADCAST,NOARP,UP,LOWER_UP> 
+eth0             UP             34:08:e1:84:e8:c3 <BROADCAST,MULTICAST,UP,LOWER_UP> 
+eth1             DOWN           7e:7e:bf:fb:b1:6f <NO-CARRIER,BROADCAST,MULTICAST,UP> 
+wlan0            DOWN           68:e7:4a:3d:be:43 <NO-CARRIER,BROADCAST,MULTICAST,UP> 
+ap0              UP             68:e7:4a:3d:be:44 <BROADCAST,MULTICAST,UP,LOWER_UP> 
+SoftAp0          DOWN           68:e7:4a:3d:be:43 <BROADCAST,MULTICAST> 
+usb0             DOWN           34:08:e1:84:eb:f6 <NO-CARRIER,BROADCAST,MULTICAST,UP> 
+docker0          DOWN           02:42:aa:4a:76:9a <NO-CARRIER,BROADCAST,MULTICAST,UP> 
+
+$ ip -br addr
+lo               UNKNOWN        127.0.0.1/8 ::1/128 
+dummy0           UNKNOWN        10.200.1.1/24 fe80::94fb:cfff:fe46:bf1c/64 
+eth0             UP             10.10.0.1/24 192.168.10.100/24 fe80::3608:e1ff:fe84:e8c3/64 
+eth1             DOWN           
+wlan0            DOWN           
+ap0              UP             192.168.50.1/24 
+SoftAp0          DOWN           
+usb0             DOWN           
+docker0          DOWN           172.17.0.1/16 
+
+$ ip route
+10.10.0.0/24 dev eth0 proto kernel scope link src 10.10.0.1 
+10.200.1.0/24 dev dummy0 proto kernel scope link src 10.200.1.1 
+172.17.0.0/16 dev docker0 proto kernel scope link src 172.17.0.1 linkdown 
+192.168.10.0/24 dev eth0 proto kernel scope link src 192.168.10.100 
+192.168.50.0/24 dev ap0 proto kernel scope link src 192.168.50.1 
+
+$ iw dev
+phy#0
+	Interface SoftAp0
+		ifindex 7
+		wdev 0x4
+		addr 68:e7:4a:3d:be:43
+		type managed
+		multicast TXQ:
+			qsz-byt	qsz-pkt	flows	drops	marks	overlmt	hashcol	tx-bytes	tx-packets
+			0	0	0	0	0	0	0	0		0
+	Unnamed/non-netdev interface
+		wdev 0x3
+		addr 6a:e7:4a:3d:be:43
+		type P2P-device
+	Interface ap0
+		ifindex 6
+		wdev 0x2
+		addr 68:e7:4a:3d:be:44
+		ssid GNSS-Device-Unconfigured
+		type AP
+		channel 6 (2437 MHz), width: 20 MHz (no HT), center1: 2437 MHz
+		txpower 20.00 dBm
+		multicast TXQ:
+			qsz-byt	qsz-pkt	flows	drops	marks	overlmt	hashcol	tx-bytes	tx-packets
+			0	0	0	0	0	0	0	0		0
+	Interface wlan0
+		ifindex 5
+		wdev 0x1
+		addr 68:e7:4a:3d:be:43
+		type managed
+		multicast TXQ:
+			qsz-byt	qsz-pkt	flows	drops	marks	overlmt	hashcol	tx-bytes	tx-packets
+			0	0	0	0	0	0	0	0		0
+
+$ rfkill list
+0: phy0: Wireless LAN
+	Soft blocked: no
+	Hard blocked: no
+
+=================== WI-FI RADIO CAPABILITIES (can it do hotspot + client at once?) ===================
+
+$ iw list | grep -A 15 'Supported interface modes'
+	Supported interface modes:
+		 * managed
+		 * AP
+		 * AP/VLAN
+		 * monitor
+		 * mesh point
+		 * P2P-client
+		 * P2P-GO
+		 * P2P-device
+	Band 1:
+		Capabilities: 0x3c
+			HT20
+			SM Power Save disabled
+			RX Greenfield
+			RX HT20 SGI
+			No RX STBC
+
+$ iw list | grep -A 12 'valid interface combinations'
+	valid interface combinations:
+		 * #{ managed } <= 2, #{ AP, mesh point, P2P-client, P2P-GO } <= 1, #{ P2P-device } <= 1,
+		   total <= 3, #channels <= 2
+		 * #{ AP } <= 2, #{ mesh point } <= 1, #{ P2P-device } <= 1,
+		   total <= 2, #channels <= 1, radar detect widths: { 20 MHz (no HT), 20 MHz, 40 MHz, 80 MHz }
+
+	HT Capability overrides:
+		 * MCS: ff ff ff ff ff ff ff ff ff ff
+		 * maximum A-MSDU length
+		 * supported channel width
+		 * short GI for 40 MHz
+		 * max A-MPDU length exponent
+		 * min MPDU start spacing
+
+$ ls -la /lib/firmware/ti-connectivity 2>/dev/null | head
+total 9548
+drwxr-xr-x  3 root root   4096 Sep 24  2025 .
+drwxr-xr-x 53 root root  12288 Sep 24  2025 ..
+-rw-r--r--  1 root root  75166 May 31  2025 TIInit_11.8.32.bts
+-rw-r--r--  1 root root  50699 Mar 20  2025 TIInit_6.2.31.bts
+-rw-r--r--  1 root root  15614 Mar 20  2025 TIInit_6.6.15.bts
+-rw-r--r--  1 root root  48909 Mar 20  2025 TIInit_7.2.31.bts
+-rw-r--r--  1 root root   1353 Sep 24  2025 cc33xx-conf.bin
+-rw-r--r--  1 root root  70212 Sep 24  2025 cc33xx_2nd_loader.bin
+-rw-r--r--  1 root root 508088 Sep 24  2025 cc33xx_fw.bin
+
+=================== WHO MANAGES WHICH INTERFACE ===================
+
+$ systemctl is-enabled NetworkManager systemd-networkd hostapd dnsmasq gnss-wifi-setup gnss-wifi-connect wpa_supplicant
+disabled
+enabled
+enabled
+enabled
+enabled
+enabled
+disabled
+
+$ systemctl is-active  NetworkManager systemd-networkd hostapd dnsmasq gnss-wifi-setup gnss-wifi-connect wpa_supplicant
+active
+active
+active
+failed
+active
+active
+inactive
+
+$ systemctl list-dependencies --reverse NetworkManager.service --no-pager
+NetworkManager.service
+● └─gnss-wifi-connect.service
+
+$ nmcli general status
+STATE      CONNECTIVITY  WIFI-HW  WIFI     WWAN-HW  WWAN    
+connected  limited       enabled  enabled  missing  enabled 
+
+$ nmcli device status
+DEVICE              TYPE      STATE                   CONNECTION 
+dummy0              dummy     connected (externally)  dummy0     
+lo                  loopback  connected (externally)  lo         
+docker0             bridge    connected (externally)  docker0    
+wlan0               wifi      disconnected            --         
+/net/connman/iwd/0  wifi-p2p  disconnected            --         
+eth1                ethernet  unavailable             --         
+ap0                 wifi      unavailable             --         
+eth0                ethernet  unmanaged               --         
+usb0                ethernet  unmanaged               --         
+SoftAp0             wifi      unmanaged               --         
+
+$ nmcli -f NAME,UUID,TYPE,DEVICE,AUTOCONNECT con show
+NAME                UUID                                  TYPE      DEVICE   AUTOCONNECT 
+dummy0              4937d6b4-e249-44bb-b671-b124f61efb33  dummy     dummy0   no          
+lo                  7d2e4d04-70b9-4271-a134-253774f02809  loopback  lo       no          
+docker0             366a4ce9-cc8d-49b6-93e8-596fb2020e7a  bridge    docker0  no          
+Galaxy A35 5G       d11074b0-0fb9-431a-8169-0ee211fdcdc7  wifi      --       yes         
+Niraj_srivastava    fc33b8a7-6c9b-440d-a901-ef2972fd101c  wifi      --       yes         
+Sandeep             a30bd606-e2d8-4d5e-8c50-1222e4353d91  wifi      --       yes         
+Wired connection 1  2334c311-c132-32cd-964e-0d93e1407ab0  ethernet  --       yes         
+
+$ networkctl list
+IDX LINK    TYPE     OPERATIONAL SETUP
+  1 lo      loopback carrier     unmanaged
+  2 dummy0  ether    routable    configured
+  3 eth0    ether    routable    configuring
+  4 eth1    ether    no-carrier  unmanaged
+  5 wlan0   wlan     no-carrier  configuring
+  6 ap0     wlan     routable    configured
+  7 SoftAp0 wlan     off         configuring
+  8 usb0    gadget   no-carrier  configuring
+  9 docker0 bridge   no-carrier  unmanaged
+
+9 links listed.
+
+=================== NETWORKMANAGER CONFIG ===================
+
+$ cat /etc/NetworkManager/NetworkManager.conf
+[main]
+plugins=ifupdown,keyfile
+
+[ifupdown]
+managed=false
+
+$ ls -la /etc/NetworkManager/conf.d/ /etc/NetworkManager/system-connections/
+/etc/NetworkManager/conf.d/:
+total 16
+drwxr-xr-x 2 root root 4096 Mar  5  2025 .
+drwxr-xr-x 7 root root 4096 Sep  5  2025 ..
+-rw-r--r-- 1 root root   26 Mar  5  2025 iwd.conf
+-rw-r--r-- 1 root root   51 Mar  5  2025 local-ignore-softap0.conf
+
+/etc/NetworkManager/system-connections/:
+total 20
+drwxr-xr-x 2 root root 4096 Mar 14 12:19 .
+drwxr-xr-x 7 root root 4096 Sep  5  2025 ..
+-rw------- 1 root root  284 Sep 12  2025 Galaxy A35 5G .nmconnection
+-rw------- 1 root root  290 Oct  7  2025 Niraj_srivastava.nmconnection
+-rw------- 1 root root  287 Mar 14 12:19 Sandeep.nmconnection
+
+$ for f in /etc/NetworkManager/conf.d/*; do echo "--- $f"; cat "$f"; done
+--- /etc/NetworkManager/conf.d/iwd.conf
+[device]
+wifi.backend=iwd
+--- /etc/NetworkManager/conf.d/local-ignore-softap0.conf
+[keyfile]
+unmanaged-devices=interface-name:SoftAp0
+
+=================== SYSTEMD-NETWORKD CONFIG (eth0 / eth2 / others) ===================
+
+$ ls -la /etc/systemd/network/
+total 48
+drwxr-xr-x 2 root root 4096 May  9 13:18 .
+drwxr-xr-x 7 root root 4096 Aug  3 14:41 ..
+-rw-r--r-- 1 root root    0 Oct  6  2025 .10-cdc-ether.link.swp
+-rw-r--r-- 1 root root   44 Oct  7  2025 10-cdc-ether.link
+-rw-r--r-- 1 root root   96 Nov 11  2025 12-ap0.network
+-rw-r--r-- 1 root root   60 May  9 13:18 20-eth2.network
+-rw-r--r-- 1 root root  106 Mar  5  2025 SoftAp0.network
+-rw-r--r-- 1 root root   32 Apr  3 14:05 dummy0.netdev
+-rw-r--r-- 1 root root   53 Apr  3 14:06 dummy0.network
+-rw-r--r-- 1 root root   80 Mar  5  2025 eth0.network
+-rw-r--r-- 1 root root  191 Mar  5  2025 usb0.network
+-rw-r--r-- 1 root root  191 Mar  5  2025 usb1.network
+-rw-r--r-- 1 root root   80 Mar  5  2025 wlan0.network
+
+$ for f in /etc/systemd/network/*; do echo "--- $f"; cat "$f"; done
+--- /etc/systemd/network/10-cdc-ether.link
+
+[Match]
+Driver=cdc_ether
+
+[Link]
+Name=eth2
+--- /etc/systemd/network/12-ap0.network
+[Match]
+Name=ap0
+
+[Network]
+Address=192.168.50.1/24
+DHCPServer=yes
+ConfigureWithoutCarrier=yes
+
+--- /etc/systemd/network/20-eth2.network
+[Match]
+Name=eth2
+
+[Network]
+DHCP=yes
+
+[Link]
+MTUBytes=1300
+--- /etc/systemd/network/SoftAp0.network
+[Match]
+Name=SoftAp0
+
+[Link]
+RequiredForOnline=no
+
+[Network]
+DHCP=no
+Address=192.168.8.1/24
+DHCPServer=on
+--- /etc/systemd/network/dummy0.netdev
+[NetDev]
+Name=dummy0
+Kind=dummy
+--- /etc/systemd/network/dummy0.network
+[Match]
+Name=dummy0
+
+[Network]
+Address=10.200.1.1/24
+--- /etc/systemd/network/eth0.network
+[Match]
+Name=eth0
+Type=ether
+
+[Link]
+RequiredForOnline=yes
+
+[Network]
+DHCP=ipv4
+--- /etc/systemd/network/usb0.network
+[Match]
+Name=usb0
+
+[Link]
+RequiredForOnline=no
+
+[Network]
+DHCP=no
+Address=192.168.7.2/24
+DHCPServer=on
+
+[DHCPServer]
+EmitDNS=no
+EmitRouter=no
+EmitTimezone=no
+MaxLeaseTimeSec=20min
+PoolSize=1
+--- /etc/systemd/network/usb1.network
+[Match]
+Name=usb1
+
+[Link]
+RequiredForOnline=no
+
+[Network]
+DHCP=no
+Address=192.168.6.2/24
+DHCPServer=on
+
+[DHCPServer]
+EmitDNS=no
+EmitRouter=no
+EmitTimezone=no
+MaxLeaseTimeSec=20min
+PoolSize=1
+--- /etc/systemd/network/wlan0.network
+[Match]
+Name=wlan0
+Type=wlan
+
+[Link]
+RequiredForOnline=yes
+
+[Network]
+DHCP=ipv4
+
+=================== HOSTAPD ===================
+
+$ cat /etc/hostapd/hostapd.conf | sed 's/^wpa_passphrase=.*/wpa_passphrase=<hidden>/'
+ctrl_interface=/var/run/hostapd
+ctrl_interface_group=0
+interface=ap0
+driver=nl80211
+ssid=GNSS-Device-Unconfigured
+hw_mode=g
+channel=6
+wmm_enabled=0
+auth_algs=1
+ignore_broadcast_ssid=0
+wpa=2
+wpa_passphrase=<hidden>
+wpa_key_mgmt=WPA-PSK
+rsn_pairwise=CCMP
+
+$ cat /etc/default/hostapd 2>/dev/null
+# Defaults for hostapd initscript
+#
+# WARNING: The DAEMON_CONF setting has been deprecated and will be removed
+#          in future package releases.
+#
+# See /usr/share/doc/hostapd/README.Debian for information about alternative
+# methods of managing hostapd.
+#
+# Uncomment and set DAEMON_CONF to the absolute path of a hostapd configuration
+# file and hostapd will be started during system boot. An example configuration
+# file can be found at /usr/share/doc/hostapd/examples/hostapd.conf.gz
+#
+DAEMON_CONF="/etc/hostapd/hostapd.conf"
+
+# Additional daemon options to be appended to hostapd command:-
+# 	-d   show more debug messages (-dd for even more)
+# 	-K   include key data in debug messages
+# 	-t   include timestamps in some debug messages
+#
+# Note that -B (daemon mode) and -P (pidfile) options are automatically
+# configured by the init.d script and must not be added to DAEMON_OPTS.
+#
+#DAEMON_OPTS=""
+
+$ systemctl status hostapd --no-pager -l | head -20
+● hostapd.service - Access point and authentication server for Wi-Fi and Ethernet
+     Loaded: loaded (/lib/systemd/system/hostapd.service; enabled; preset: enabled)
+     Active: active (running) since Thu 2026-08-27 10:47:20 IST; 5h 1min ago
+       Docs: man:hostapd(8)
+    Process: 735 ExecStart=/usr/sbin/hostapd -B -P /run/hostapd.pid $DAEMON_OPTS ${DAEMON_CONF} (code=exited, status=0/SUCCESS)
+   Main PID: 789 (hostapd)
+      Tasks: 1 (limit: 2201)
+     Memory: 4.3M
+        CPU: 2.735s
+     CGroup: /system.slice/hostapd.service
+             └─789 /usr/sbin/hostapd -B -P /run/hostapd.pid /etc/hostapd/hostapd.conf
+
+Aug 27 10:47:20 BeagleBone systemd[1]: Starting hostapd.service - Access point and authentication server for Wi-Fi and Ethernet...
+Aug 27 10:47:20 BeagleBone (hostapd)[735]: hostapd.service: Referenced but unset environment variable evaluates to an empty string: DAEMON_OPTS
+Aug 27 10:47:20 BeagleBone hostapd[735]: ap0: interface state UNINITIALIZED->ENABLED
+Aug 27 10:47:20 BeagleBone hostapd[735]: ap0: AP-ENABLED
+Aug 27 10:47:20 BeagleBone systemd[1]: Started hostapd.service - Access point and authentication server for Wi-Fi and Ethernet.
+
+$ journalctl -u hostapd -b --no-pager | tail -40
+Aug 27 10:47:20 BeagleBone systemd[1]: Starting hostapd.service - Access point and authentication server for Wi-Fi and Ethernet...
+Aug 27 10:47:20 BeagleBone (hostapd)[735]: hostapd.service: Referenced but unset environment variable evaluates to an empty string: DAEMON_OPTS
+Aug 27 10:47:20 BeagleBone hostapd[735]: ap0: interface state UNINITIALIZED->ENABLED
+Aug 27 10:47:20 BeagleBone hostapd[735]: ap0: AP-ENABLED
+Aug 27 10:47:20 BeagleBone systemd[1]: Started hostapd.service - Access point and authentication server for Wi-Fi and Ethernet.
+
+=================== DNSMASQ (DHCP for hotspot clients) ===================
+
+$ grep -v '^\s*#' /etc/dnsmasq.conf | grep -v '^\s*$'
+interface=ap0
+dhcp-range=192.168.50.2,192.168.50.200,255.255.255.0,24h
+
+$ ls -la /etc/dnsmasq.d/ 2>/dev/null
+total 20
+drwxr-xr-x   2 root root  4096 Nov 11  2025 .
+drwxr-xr-x 138 root root 12288 Nov 11  2025 ..
+-rw-r--r--   1 root root   211 Aug 28  2024 README
+
+$ for f in /etc/dnsmasq.d/*; do echo "--- $f"; grep -v '^\s*#' "$f" | grep -v '^\s*$'; done
+--- /etc/dnsmasq.d/README
+
+$ systemctl status dnsmasq --no-pager -l | head -20
+× dnsmasq.service - dnsmasq - A lightweight DHCP and caching DNS server
+     Loaded: loaded (/lib/systemd/system/dnsmasq.service; enabled; preset: enabled)
+     Active: failed (Result: exit-code) since Thu 2026-08-27 10:47:20 IST; 5h 1min ago
+    Process: 721 ExecStartPre=/usr/share/dnsmasq/systemd-helper checkconfig (code=exited, status=0/SUCCESS)
+    Process: 761 ExecStart=/usr/share/dnsmasq/systemd-helper exec (code=exited, status=2)
+        CPU: 168ms
+
+Aug 27 10:47:20 BeagleBone systemd[1]: Starting dnsmasq.service - dnsmasq - A lightweight DHCP and caching DNS server...
+Aug 27 10:47:20 BeagleBone systemd-helper[761]: dnsmasq: failed to bind DHCP server socket: Address already in use
+Aug 27 10:47:20 BeagleBone dnsmasq[761]: failed to bind DHCP server socket: Address already in use
+Aug 27 10:47:20 BeagleBone dnsmasq[761]: FAILED to start up
+Aug 27 10:47:20 BeagleBone systemd[1]: dnsmasq.service: Control process exited, code=exited, status=2/INVALIDARGUMENT
+Aug 27 10:47:20 BeagleBone systemd[1]: dnsmasq.service: Failed with result 'exit-code'.
+Aug 27 10:47:20 BeagleBone systemd[1]: Failed to start dnsmasq.service - dnsmasq - A lightweight DHCP and caching DNS server.
+
+$ journalctl -u dnsmasq -b --no-pager | tail -40
+Aug 27 10:47:20 BeagleBone systemd[1]: Starting dnsmasq.service - dnsmasq - A lightweight DHCP and caching DNS server...
+Aug 27 10:47:20 BeagleBone systemd-helper[761]: dnsmasq: failed to bind DHCP server socket: Address already in use
+Aug 27 10:47:20 BeagleBone dnsmasq[761]: failed to bind DHCP server socket: Address already in use
+Aug 27 10:47:20 BeagleBone dnsmasq[761]: FAILED to start up
+Aug 27 10:47:20 BeagleBone systemd[1]: dnsmasq.service: Control process exited, code=exited, status=2/INVALIDARGUMENT
+Aug 27 10:47:20 BeagleBone systemd[1]: dnsmasq.service: Failed with result 'exit-code'.
+Aug 27 10:47:20 BeagleBone systemd[1]: Failed to start dnsmasq.service - dnsmasq - A lightweight DHCP and caching DNS server.
+
+=================== GNSS WIFI SERVICES ===================
+
+$ systemctl cat gnss-wifi-setup gnss-wifi-connect --no-pager
+# /etc/systemd/system/gnss-wifi-setup.service
+[Unit]
+Description=Set WiFi AP SSID from device serial number
+# Run AFTER network interfaces are up but BEFORE hostapd starts
+After=network-pre.target
+Before=hostapd.service
+Wants=network-pre.target
+
+[Service]
+Type=oneshot
+# Set working directory to where the serial file is stored
+# WorkingDirectory must point to where ./gnss/.sys_cal.dat is (parent of gnss folder)
+WorkingDirectory=/home/debian
+ExecStart=/home/debian/wifi_setup/wifi_setup
+RemainAfterExit=yes
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
+
+# /etc/systemd/system/gnss-wifi-connect.service
+[Unit]
+Description=Connect BeaglePlay to external WiFi for internet access
+After=NetworkManager.service
+Wants=NetworkManager.service
+
+[Service]
+Type=simple
+WorkingDirectory=/home/debian
+ExecStart=/home/debian/wifi_setup/wifi_connect
+Restart=on-failure
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
+
+$ journalctl -u gnss-wifi-setup -b --no-pager | tail -15
+Aug 27 10:47:16 BeagleBone systemd[1]: Starting gnss-wifi-setup.service - Set WiFi AP SSID from device serial number...
+Aug 27 10:47:17 BeagleBone wifi_setup[421]: [wifi_setup] Reading device serial number...
+Aug 27 10:47:17 BeagleBone wifi_setup[421]: [wifi_setup] WARNING: Serial number not programmed. Using default SSID.
+Aug 27 10:47:17 BeagleBone wifi_setup[421]: [wifi_setup] Setting WiFi SSID to: GNSS-Device-Unconfigured
+Aug 27 10:47:17 BeagleBone wifi_setup[421]: [wifi_setup] hostapd.conf updated successfully.
+Aug 27 10:47:17 BeagleBone wifi_setup[421]: [wifi_setup] WiFi AP SSID set to: GNSS-Device-Unconfigured
+Aug 27 10:47:17 BeagleBone wifi_setup[421]: [wifi_setup] hostapd will use this SSID when it starts.
+Aug 27 10:47:17 BeagleBone systemd[1]: Finished gnss-wifi-setup.service - Set WiFi AP SSID from device serial number.
+
+$ journalctl -u gnss-wifi-connect -b --no-pager | tail -15
+Aug 27 15:48:36 BeagleBone wifi_connect[522]: [wifi_connect] No existing profile. Connecting to 'gnss' on wlan0...
+Aug 27 15:48:36 BeagleBone wifi_connect[522]: [wifi_connect] FAILED to connect to 'gnss' (exit code: 512).
+Aug 27 15:48:36 BeagleBone wifi_connect[522]: [wifi_connect] Failed to connect to 'gnss'. Will retry in 5 seconds...
+Aug 27 15:48:36 BeagleBone wifi_connect[522]: [wifi_connect] Not connected to 'gnss'. Attempting connection...
+Aug 27 15:48:36 BeagleBone wifi_connect[522]: [wifi_connect] Checking for existing connection profile 'gnss'...
+Aug 27 15:48:36 BeagleBone wifi_connect[522]: [wifi_connect] No existing profile. Connecting to 'gnss' on wlan0...
+Aug 27 15:48:36 BeagleBone wifi_connect[522]: [wifi_connect] FAILED to connect to 'gnss' (exit code: 512).
+Aug 27 15:48:36 BeagleBone wifi_connect[522]: [wifi_connect] Failed to connect to 'gnss'. Will retry in 5 seconds...
+Aug 27 15:48:36 BeagleBone wifi_connect[522]: [wifi_connect] Not connected to 'gnss'. Attempting connection...
+Aug 27 15:48:36 BeagleBone wifi_connect[522]: [wifi_connect] Check
+Aug 27 15:48:36 BeagleBone wifi_connect[95270]: Error: invalid extra argument '--'.
+Aug 27 15:48:42 BeagleBone wifi_connect[95372]: Error: invalid extra argument '--'.
+Aug 27 15:48:47 BeagleBone wifi_connect[95402]: Error: invalid extra argument '--'.
+Aug 27 15:48:53 BeagleBone wifi_connect[95430]: Error: invalid extra argument '--'.
+Aug 27 15:48:58 BeagleBone wifi_connect[95455]: Error: invalid extra argument '--'.
+
+$ ls -la /home/debian/gnss/config/ | grep -i wifi
+-rw-r--r-- 1 debian debian   36 Aug 27 10:44 wifi_setting.txt
+
+=================== OTHER SCRIPTS THAT MIGHT CREATE ap0 / TOUCH WI-FI ===================
+
+$ grep -rlsE 'ap0|SoftAp|interface add|hostapd|wlan0' /etc/systemd/system /usr/local/bin /opt /etc/rc.local /etc/network 2>/dev/null
+/etc/systemd/system/gnss-wifi-setup.service
+/etc/systemd/system/gnss-wifi-setup.service
+/opt/source/dtb-5.10-ti/src/arm64/k3-am62-main.dtsi
+/opt/source/dtb-5.10-ti/src/arm64/k3-am625-beagleplay-cc33xx.dts
+/opt/source/dtb-5.10-ti/src/arm64/k3-am625-pocketbeagle2.dts
+/opt/source/dtb-5.10-ti/src/arm64/k3-am62x-sk-common.dtsi
+/opt/source/dtb-5.10-ti/src/arm64/k3-am625-skeleton.dts
+/opt/source/dtb-5.10-ti/src/arm64/overlays/BONE-FAN.dts
+/opt/source/dtb-5.10-ti/src/arm64/k3-am625-beagleplay.dts
+/opt/source/dtb-5.10-ti/src/arm/omap4-cpu-thermal.dtsi
+/opt/source/dtb-5.10-ti/src/arm/am33xx-l4.dtsi
+/opt/source/dtb-5.10-ti/src/arm/am572x-bone-common-univ.dtsi
+/opt/source/dtb-5.10-ti/src/arm/am335x-bone-common-univ.dtsi
+/opt/source/dtb-5.10-ti/src/arm/am335x-bonegreen-wireless-common-univ.dtsi
+/opt/source/dtb-5.10-ti/src/arm/dra7-l4.dtsi
+/opt/source/dtb-5.10-ti/src/arm/am57xx-beagle-x15-common.dtsi
+/opt/source/dtb-5.10-ti/src/arm/am335x-boneblue.dts
+/opt/source/dtb-5.10-ti/pinmux/bbai64-pins.txt
+/opt/source/dtb-6.12-Beagle/.git/index
+/opt/source/dtb-6.12-Beagle/src/arm64/ti/k3-am62-thermal.dtsi
+/opt/source/dtb-6.12-Beagle/src/arm64/ti/k3-am62-main.dtsi
+/opt/source/dtb-6.12-Beagle/src/arm64/ti/k3-am62p-j722s-common-main.dtsi
+/opt/source/dtb-6.12-Beagle/src/arm64/ti/k3-am67a-beagley-ai-pinmux.dtsi
+/opt/source/dtb-6.12-Beagle/src/arm64/overlays/k3-am67a-beagley-ai-pwm-ecap0-gpio12.dtso
+/opt/source/dtb-6.12-Beagle/src/arm/ti/omap/omap4-cpu-thermal.dtsi
+/opt/source/dtb-6.12-Beagle/src/arm/ti/omap/omap3-cpu-thermal.dtsi
+/opt/source/dtb-6.12-Beagle/src/arm/ti/omap/am33xx-l4.dtsi
+/opt/source/dtb-6.12-Beagle/src/arm/ti/omap/am335x-bone-common-univ.dtsi
+/opt/source/dtb-6.12-Beagle/src/arm/ti/omap/am335x-bonegreen-wireless-common-univ.dtsi
+/opt/source/dtb-6.12-Beagle/src/arm/ti/omap/dra7-l4.dtsi
+/opt/source/dtb-6.12-Beagle/src/arm/ti/omap/am57xx-beagle-x15-common.dtsi
+/opt/source/dtb-6.12-Beagle/pinmux/lib/pinmux.sh
+/opt/source/dtb-6.12-Beagle/pinmux/beagley_ai.sh
+/opt/source/dtb-6.12-Beagle/pinmux/pocketbeagle2.sh
+/opt/source/dtb-6.12-Beagle/pinmux/board/beagley_ai/beagley_ai-pinmux.dts
+/opt/source/dtb-6.12-Beagle/pinmux/board/beagley_ai/k3-am67a-beagley-ai-pwm-ecap0-gpio12.dts
+/opt/source/dtb-6.12-Beagle/pinmux/board/pocketbeagle2/pocketbeagle2-pinmux.dts
+/opt/source/dtb-6.1-Beagle/.git/index
+/opt/source/dtb-6.1-Beagle/src/arm64/ti/k3-am62-main.dtsi
+/opt/source/dtb-6.1-Beagle/src/arm64/ti/k3-am62p-main.dtsi
+/opt/source/dtb-6.1-Beagle/src/arm64/ti/k3-am67a-beagley-ai-pinmux.dtsi
+/opt/source/dtb-6.1-Beagle/src/arm64/overlays/k3-am67a-beagley-ai-pwm-ecap0-gpio12.dts
+/opt/source/dtb-6.1-Beagle/src/arm64/overlays/k3-am67a-beagley-ai-lincolntech-185lcd-panel.dts
+/opt/source/dtb-6.1-Beagle/src/arm/ti/omap/omap4-cpu-thermal.dtsi
+/opt/source/dtb-6.1-Beagle/src/arm/ti/omap/omap3-cpu-thermal.dtsi
+/opt/source/dtb-6.1-Beagle/src/arm/ti/omap/am33xx-l4.dtsi
+/opt/source/dtb-6.1-Beagle/src/arm/ti/omap/am335x-bone-common-univ.dtsi
+/opt/source/dtb-6.1-Beagle/src/arm/ti/omap/am335x-bonegreen-wireless-common-univ.dtsi
+/opt/source/dtb-6.1-Beagle/src/arm/ti/omap/dra7-l4.dtsi
+/opt/source/dtb-6.1-Beagle/src/arm/ti/omap/am57xx-beagle-x15-common.dtsi
+/opt/source/dtb-6.1-Beagle/pinmux/lib/pinmux.sh
+/opt/source/dtb-6.1-Beagle/pinmux/beagley_ai.sh
+/opt/source/dtb-6.1-Beagle/pinmux/board/beagley_ai/beagley_ai-pinmux.dts
+/opt/source/dtb-6.1-Beagle/pinmux/board/beagley_ai/k3-am67a-beagley-ai-pwm-ecap0-gpio12.dts
+/opt/source/PixelViewer/Magick.Native-Q16-arm64.dll.so
+/opt/source/PixelViewer/libHarfBuzzSharp.so
+/opt/source/PixelViewer/libclrgc.so
+/opt/source/PixelViewer/System.Private.CoreLib.dll
+/opt/source/dtb-6.6-Beagle/.git/index
+/opt/source/dtb-6.6-Beagle/src/arm64/ti/k3-am62-thermal.dtsi
+/opt/source/dtb-6.6-Beagle/src/arm64/ti/k3-am62-main.dtsi
+/opt/source/dtb-6.6-Beagle/src/arm64/ti/k3-am62p-main.dtsi
+/opt/source/dtb-6.6-Beagle/src/arm64/ti/k3-am67a-beagley-ai-pinmux.dtsi
+/opt/source/dtb-6.6-Beagle/src/arm64/overlays/k3-am67a-beagley-ai-pwm-ecap0-gpio12.dtso
+/opt/source/dtb-6.6-Beagle/src/arm/ti/omap/omap4-cpu-thermal.dtsi
+/opt/source/dtb-6.6-Beagle/src/arm/ti/omap/omap3-cpu-thermal.dtsi
+/opt/source/dtb-6.6-Beagle/src/arm/ti/omap/am33xx-l4.dtsi
+/opt/source/dtb-6.6-Beagle/src/arm/ti/omap/am335x-bone-common-univ.dtsi
+/opt/source/dtb-6.6-Beagle/src/arm/ti/omap/am335x-bonegreen-wireless-common-univ.dtsi
+/opt/source/dtb-6.6-Beagle/src/arm/ti/omap/dra7-l4.dtsi
+/opt/source/dtb-6.6-Beagle/src/arm/ti/omap/am57xx-beagle-x15-common.dtsi
+/opt/source/dtb-6.6-Beagle/pinmux/lib/pinmux.sh
+/opt/source/dtb-6.6-Beagle/pinmux/beagley_ai.sh
+/opt/source/dtb-6.6-Beagle/pinmux/board/beagley_ai/beagley_ai-pinmux.dts
+/opt/source/dtb-6.6-Beagle/pinmux/board/beagley_ai/k3-am67a-beagley-ai-pwm-ecap0-gpio12.dts
+/opt/bb-code-server/app/lib/vscode/out/server-main.js.map
+/opt/bb-code-server/app/lib/vscode/out/vs/code/browser/workbench/workbench.js.map
+/opt/bb-code-server/app/lib/vscode/out/vs/workbench/contrib/welcomeGettingStarted/common/media/multi-file-edits.svg
+/opt/bb-code-server/app/lib/vscode/extensions/html-language-features/client/dist/node/htmlClientMain.js.map
+/opt/bb-code-server/app/lib/vscode/extensions/terminal-suggest/dist/terminalSuggestMain.js.map
+/opt/bb-code-server/app/lib/vscode/extensions/terminal-suggest/dist/terminalSuggestMain.js
+/opt/bb-code-server/app/lib/vscode/extensions/merge-conflict/dist/mergeConflictMain.js.map
+/opt/bb-code-server/app/lib/vscode/extensions/css-language-features/server/dist/node/920.cssServerMain.js.map
+/opt/bb-code-server/app/lib/vscode/extensions/markdown-language-features/dist/extension.js.map
+/opt/bb-code-server/app/lib/vscode/extensions/json-language-features/client/dist/node/jsonClientMain.js.map
+/opt/bb-code-server/app/lib/vscode/extensions/github/dist/extension.js.map
+/opt/bb-code-server/app/lib/vscode/extensions/npm-shrinkwrap.json
+/opt/bb-code-server/app/lib/vscode/extensions/node_modules/typescript/lib/lib.dom.d.ts
+/opt/bb-code-server/app/lib/vscode/node_modules/@xterm/xterm/lib/xterm.js.map
+/opt/bb-code-server/app/lib/node
+/opt/bb-code-server/app/node_modules/iconv-lite/Changelog.md
+/opt/bb-code-server/app/node_modules/raw-body/node_modules/iconv-lite/Changelog.md
+/opt/ti-zephyr-firmware/j722s/mcu-r5f0_0/zephyr_micropython.elf
+/opt/ti-zephyr-firmware/j722s/main-r5f0_0/zephyr_micropython.elf
+/opt/u-boot/bb-u-boot-pocketbeagle2/u-boot.img
+/opt/u-boot/bb-u-boot-beagleplay-mainline/u-boot.img
+/opt/u-boot/bb-u-boot-beagleplay/u-boot.img
+/opt/node-red/bin/node
+/opt/node-red/lib/node_modules/node-red/node_modules/body-parser/node_modules/iconv-lite/Changelog.md
+/opt/node-red/lib/node_modules/node-red/node_modules/moment-timezone/builds/moment-timezone-with-data-1970-2030.min.js
+/opt/node-red/lib/node_modules/node-red/node_modules/moment-timezone/builds/moment-timezone-with-data.js
+/opt/node-red/lib/node_modules/node-red/node_modules/moment-timezone/builds/moment-timezone-with-data.min.js
+/opt/node-red/lib/node_modules/node-red/node_modules/moment-timezone/builds/moment-timezone-with-data-1970-2030.js
+/opt/node-red/lib/node_modules/node-red/node_modules/moment-timezone/data/packed/latest.json
+/opt/node-red/lib/node_modules/node-red/node_modules/iconv-lite/Changelog.md
+/opt/node-red/lib/node_modules/node-red/node_modules/raw-body/node_modules/iconv-lite/Changelog.md
+/opt/node-red/lib/node_modules/npm/node_modules/node-gyp/gyp/pylib/gyp/common.py
+/opt/node-red/lib/node_modules/node-red-dashboard/dist/css/app.min.css
+
+$ ls -la /etc/network/interfaces /etc/network/interfaces.d/ 2>/dev/null
+-rw-r--r-- 1 root root  134 Mar  5  2025 /etc/network/interfaces
+
+/etc/network/interfaces.d/:
+total 24
+drwxr-xr-x 2 root root 4096 May  9 12:28 .
+drwxr-xr-x 7 root root 4096 Aug  7  2025 ..
+-rw-r--r-- 1 root root  188 Oct  4  2025 br0
+-rw-r--r-- 1 root root   39 Oct  6  2025 cellular
+-rw-r--r-- 1 root root  294 Mar 18 09:43 eth0
+-rw-r--r-- 1 root root   44 May  9 12:28 eth2
+
+$ cat /etc/network/interfaces 2>/dev/null
+# interfaces(5) file used by ifup(8) and ifdown(8)
+# Include files from /etc/network/interfaces.d:
+source /etc/network/interfaces.d/*
+
+=================== PORTS (is the UI reachable on all interfaces?) ===================
+
+$ ss -ltnp | grep -E ':8080|:53 |:67 '
+LISTEN 0      5            0.0.0.0:8080       0.0.0.0:*    users:(("gnss_gui_server",pid=732,fd=3))                                                                                  

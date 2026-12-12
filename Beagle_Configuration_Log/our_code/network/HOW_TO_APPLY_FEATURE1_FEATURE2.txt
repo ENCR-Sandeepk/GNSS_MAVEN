@@ -1,0 +1,278 @@
+======================================================================
+ GNSS Rover/Base - BeaglePlay
+ HOW TO APPLY FEATURE 1 and FEATURE 2
+======================================================================
+
+----------------------------------------------------------------------
+ WHAT ARE THESE FEATURES?
+----------------------------------------------------------------------
+FEATURE 1 - Change the Ethernet IP from the web UI
+  * New UI section "Ethernet IP Settings": IP address, Subnet mask,
+    Gateway (optional), DNS (optional). Static IP only.
+  * When you press Save, the board applies the new IP immediately
+    (no reboot needed) and keeps it after reboot.
+  * The fixed backup IP 10.10.0.1 is NEVER removed, so the board can
+    always be reached on 10.10.0.1 if a wrong IP is entered.
+  * Invalid values (bad IP, wrong mask, gateway outside subnet,
+    192.168.50.x which belongs to the hotspot) are rejected.
+  * How it works: the UI writes ~/gnss/config/ip_setting.txt ->
+    ip-manager-apply.path notices the change -> runs the extended
+    /opt/gnss/ip_manager (as root) -> sets IP/route/DNS, updates
+    ip_port.txt and restarts gnss.service.
+
+FEATURE 2 - Access the UI over Wi-Fi from a mobile (board hotspot)
+  * The board makes its own Wi-Fi network (hotspot).
+  * Wi-Fi name (SSID) = device serial number; if no serial number is
+    set, the name is "GNSS".
+  * Password can be changed from the new UI section "Wi-Fi Hotspot"
+    (8-63 characters). Default password: gnss1234
+  * Connect the phone to the hotspot and open:
+        http://192.168.50.1:8080
+  * How it works: the UI writes ~/gnss/config/hotspot.txt ->
+    hotspot-apply.path notices the change (also when the serial
+    number changes) -> runs the extended wifi_setup -> updates
+    ssid/password in /etc/hostapd/hostapd.conf -> restarts hostapd.
+
+Both features keep backups of the original programs/settings and can
+be removed completely with the undo scripts.
+
+----------------------------------------------------------------------
+ FILES (in this folder: Beagle_Configuration_Log\our_code\network)
+----------------------------------------------------------------------
+  ip_manager.c, ip-manager-apply.path/.service,
+  install_feature1.sh, undo_feature1.sh                  -> Feature 1
+  wifi_setup.c, serial_reader.c/.h, hotspot-apply.path/.service,
+  install_feature2.sh, undo_feature2.sh                  -> Feature 2
+  install_hotspot_fix.sh, undo_hotspot_fix.sh            -> Feature 2
+                                         (hotspot boot fix, required)
+  UI + server: gnss\index.html, gnss\ui\app.js, server.c
+
+----------------------------------------------------------------------
+ STEP 0 - BEFORE YOU START
+----------------------------------------------------------------------
+  * Make sure you are connected to the CORRECT board (the one near
+    you). After login run:   hostname -I
+  * Board login: debian / beagle
+  * In the steps below, BOARD_IP = the board's IP (e.g. 192.168.10.100,
+    or 10.10.0.1 with a direct cable and PC set to 10.10.0.50).
+
+----------------------------------------------------------------------
+ STEP 1 - DEPLOY NEW UI AND SERVER (on the PC)
+----------------------------------------------------------------------
+  Set the board IP in deploy.bat, run it and choose:
+     Option 2  -> UI files (index.html, app.js)
+     Option 6  -> server.c (copy + compile + restart)
+
+----------------------------------------------------------------------
+ STEP 2 - COPY FEATURE FILES TO THE BOARD (PC, Command Prompt)
+----------------------------------------------------------------------
+  cd /d D:\ClaudeWorkSpace\GNSS_Rover_Base\Beagle_Configuration_Log\our_code
+  pscp -pw beagle -r network debian@BOARD_IP:/home/debian/
+
+----------------------------------------------------------------------
+ STEP 3 - INSTALL FEATURE 1 (on the board, SSH/PuTTY)
+----------------------------------------------------------------------
+  cd ~/network && sed -i 's/\r$//' *.sh *.service *.path
+  sudo bash install_feature1.sh
+
+  Expected: the dry-run passes and the last lines show
+     ip-manager-apply.path ... active (waiting)
+  (If the dry-run fails, nothing is installed.)
+
+----------------------------------------------------------------------
+ STEP 4 - INSTALL FEATURE 2 (on the board)
+----------------------------------------------------------------------
+  sudo bash install_feature2.sh
+  sudo systemctl start hotspot-apply
+  sudo journalctl -u hotspot-apply -n 10 --no-pager
+
+  Expected:  SSID: '...' -> 'GNSS'   (or the serial number)   ... Done.
+
+  Check the hotspot is running:
+  sudo iw dev | grep -E "Interface|type|ssid"
+     -> must show:  Interface ap0 / ssid GNSS / type AP
+  systemctl is-active hostapd
+     -> must show:  active
+
+----------------------------------------------------------------------
+ STEP 5 - HOTSPOT BOOT FIX  (REQUIRED on every board)
+----------------------------------------------------------------------
+  Without this, the hotspot often does NOT appear after a reboot.
+
+  sudo bash install_hotspot_fix.sh
+  sudo reboot
+
+  After reboot (wait ~1 minute):
+  sudo iw dev | grep -E "Interface|type|ssid"
+     -> Interface ap0 / ssid GNSS / type AP   (no "SoftAp0")
+  systemctl is-active hostapd iwd NetworkManager    -> active x3
+  nmcli dev | grep -E "ap0|wlan0"
+     -> ap0 unmanaged,  wlan0 disconnected
+  Reboot once more and check again.
+
+  Why it is needed (two BeagleBoard image conflicts):
+   1. Rules 81-add-SoftAp0-interface.rules / 82-SoftAp0-start-hostpad.rules
+      create an extra interface "SoftAp0" that takes the Wi-Fi chip.
+      hostapd log: "Could not set interface ap0 flags (UP): Device or
+      resource busy". GNSS does not use SoftAp0.
+      -> the 2 rules are MOVED to /etc/udev/rules.d.backup (not deleted)
+   2. NetworkManager + iwd grab ap0 about 1 second after the hotspot
+      starts and switch it back to client mode (iw dev shows
+      "ap0 type managed" although hostapd says AP-ENABLED).
+      -> new file /etc/NetworkManager/conf.d/zz-gnss-ignore-ap0.conf
+      -> new file /etc/systemd/system/iwd.service.d/gnss-ignore-ap0.conf
+  wlan0 is still managed by NetworkManager/iwd (needed for Feature 3).
+  No existing file is edited.
+
+  Undo:
+  sudo bash undo_hotspot_fix.sh
+  sudo reboot
+
+----------------------------------------------------------------------
+ STEP 6 - TEST
+----------------------------------------------------------------------
+ Feature 2 (hotspot):
+  1. Phone: Wi-Fi OFF/ON. If the old name "GNSS-Device-Unconfigured"
+     is saved on the phone, "Forget" it (phones cache old names).
+  2. Connect to "GNSS" (or serial number), password gnss1234.
+  3. Open http://192.168.50.1:8080
+  4. In UI "Wi-Fi Hotspot" set a new password -> Save.
+     Phone disconnects; reconnect with the new password.
+     Check: sudo journalctl -u hotspot-apply -n 10 --no-pager
+            -> "Password: changed ... Done"
+
+ Feature 1 (Ethernet IP):
+  1. In UI "Ethernet IP Settings" enter IP, mask, gateway, DNS -> Save.
+  2. Check on the board:
+        ip -br addr show eth0      (shows 10.10.0.1 + your new IP)
+        cat ~/gnss/config/ip_port.txt
+  3. Open the UI on the new IP:  http://NEW_IP:8080
+  If you lose the board: connect directly and use 10.10.0.1.
+
+ Both: reboot the board and check everything again.
+     sudo reboot
+
+----------------------------------------------------------------------
+ UNDO (go back to the original system)
+----------------------------------------------------------------------
+  cd ~/network && sudo bash undo_feature1.sh
+  cd ~/network && sudo bash undo_feature2.sh
+  cd ~/network && sudo bash undo_hotspot_fix.sh && sudo reboot
+  Then redeploy the previous index.html / app.js / server.c if needed.
+
+----------------------------------------------------------------------
+ NOTES
+----------------------------------------------------------------------
+  * Install scripts make backups once:
+       /opt/gnss/ip_manager.orig
+       /home/debian/wifi_setup/wifi_setup.orig
+       /etc/hostapd/hostapd.conf.orig
+  * The original services (ip-manager.service, gnss-wifi-setup.service)
+    are not modified.
+  * Feature 3 is described below.
+======================================================================
+
+
+======================================================================
+ FEATURE 3 - INTERNET FOR THE BOARD  (Wi-Fi > Ethernet > USB-Eth > Modem)
+======================================================================
+ WHAT IT DOES
+  * The board uses the best available internet path automatically:
+        1. Wi-Fi       (router / mobile hotspot set in the UI)  metric 50
+        2. Ethernet    (only if a Gateway is set in Ethernet IP) metric 100
+        3. USB-to-Ethernet adapter (DHCP)                         metric 200
+        4. Modem eth2  (UNCHANGED, as today)                      metric 1024
+    Lower metric = preferred. If a path is lost, the next one is used.
+  * The modem configuration is NOT touched. It is simply the last choice.
+  * New UI section "Internet via Wi-Fi": network name + password,
+    "Save Wi-Fi Network" and "Turn Off". The password is never shown
+    back in the UI.
+  * DNS stays fixed (/etc/resolv.conf: 8.8.8.8, 1.1.1.1) for all paths.
+
+ WHAT WAS WRONG BEFORE
+  * The original wifi_connect used an nmcli command this board does not
+    accept ("Error: invalid extra argument '--'" every 5 s), so internet
+    via Wi-Fi never worked. It also forced 192.168.10.0/24 onto eth0.
+    The fixed program uses a NetworkManager profile "gnss-internet"
+    (metric 50), runs nmcli without a shell, and retries every 30 s.
+
+ FILES
+  wifi_connect.c                -> fixed Wi-Fi client (same service
+                                   gnss-wifi-connect, binary replaced)
+  05-gnss-wlan0.network         -> systemd-networkd leaves wlan0 to
+                                   NetworkManager (no double DHCP)
+  25-gnss-usb-ethernet.network  -> USB-Ethernet adapters (r8152, ax88179,
+                                   asix) get DHCP, metric 200
+  zz-gnss-internet.conf         -> NetworkManager: keep resolv.conf;
+                                   leave ap0 + USB-Ethernet alone
+  install_feature3.sh / undo_feature3.sh
+  UI + server: gnss\index.html, gnss\ui\app.js, server.c (/save_wifi,
+               /load_wifi)
+  No existing file is edited. Backup: /home/debian/wifi_setup/wifi_connect.orig
+
+ INSTALL (Feature 2 + hotspot fix should already be installed)
+  PC:    deploy.bat  -> Option 2 (UI)  and  Option 6 (server.c)
+  PC:    cd /d D:\ClaudeWorkSpace\GNSS_Rover_Base\Beagle_Configuration_Log\our_code
+         pscp -pw beagle -r network debian@BOARD_IP:/home/debian/
+  Board: cd ~/network && sed -i 's/\r$//' *.sh *.service *.path *.network *.conf
+         sudo bash install_feature3.sh
+         sudo reboot
+
+ TEST
+  1. Before anything: modem still works (as today)
+        ip route | grep default        -> "default via ... dev eth2 ..."
+        ping -c 3 8.8.8.8
+  2. Wi-Fi: UI "Internet via Wi-Fi" -> name + password -> Save.
+     After ~1 minute:
+        journalctl -u gnss-wifi-connect -n 10 --no-pager
+             -> "Connected to '<name>' - internet via Wi-Fi."
+        ip route | grep default
+             -> "default via ... dev wlan0 ... metric 50"  (first line)
+        ping -c 3 8.8.8.8
+  3. Fall-back: switch the router/phone hotspot OFF ->
+        ip route | grep default   -> wlan0 line gone, modem/Ethernet used
+        ping -c 3 8.8.8.8
+  4. Ethernet: set a Gateway in "Ethernet IP Settings" ->
+        default via <gw> dev eth0 metric 100
+  5. USB-Ethernet: plug adapter + cable ->
+        ip -br addr   (new ethX with DHCP address)
+        default via ... dev ethX ... metric 200
+  6. Hotspot still works (GNSS visible, http://192.168.50.1:8080).
+  7. Reboot and repeat 1-2.
+
+ PHONE HOTSPOT / ROUTER REQUIREMENTS  (verified)
+  * Band 2.4 GHz (or "2.4 and 5 GHz"); 5 GHz-only is not seen.
+  * Security WPA2-Personal. "WPA3" only does NOT work.
+  * Name is case-sensitive. Keep mobile data ON.
+
+ HOTSPOT + WI-FI INTERNET TOGETHER  (verified on the board)
+  * The Wi-Fi chip CANNOT find networks while the GNSS hotspot runs,
+    but once connected, hotspot and Wi-Fi internet work together.
+  * So when the Wi-Fi network is not connected, wifi_connect stops the
+    GNSS hotspot for ~15 s, connects, and starts the hotspot again:
+      - at most once every 5 minutes,
+      - never while a phone/PC is connected to the GNSS hotspot.
+    After a reboot it connects within about 1-2 minutes.
+    Log:  journalctl -u gnss-wifi-connect -n 10 --no-pager
+          -> "Pausing the hotspot briefly ..." / "Hotspot restarted."
+
+ UPDATE A BOARD THAT ALREADY HAS FEATURE 3
+  Copy the network folder again, then:
+  cd ~/network && sed -i 's/\r$//' *.sh *.network *.conf
+  sudo bash install_feature3.sh      (backup .orig is kept)
+  sudo systemctl restart gnss-wifi-connect
+
+ NOTES / LIMITS
+  * While Wi-Fi internet is on, the hotspot and Wi-Fi client share one
+    radio. If the router is on another channel the hotspot may become
+    slower; it keeps working.
+  * When the Wi-Fi network is out of range, the GNSS hotspot disappears
+    for ~15 s every 5 minutes (only when nobody is connected to it).
+  * USB-Ethernet adapters that use the cdc_ether driver are renamed eth2
+    by the modem rule and are then treated like the modem (last choice).
+  * Old saved Wi-Fi profiles (Galaxy A35 5G, Niraj_srivastava, Sandeep)
+    are left untouched.
+
+ UNDO
+  cd ~/network && sudo bash undo_feature3.sh && sudo reboot
+======================================================================

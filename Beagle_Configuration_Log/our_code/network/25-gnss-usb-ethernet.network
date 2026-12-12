@@ -1,0 +1,15 @@
+# Feature 3 - internet through a USB-to-Ethernet adapter (priority 3).
+# Common adapter chips: Realtek r8152, ASIX ax88179 / asix.
+# (Adapters using cdc_ether are renamed eth2 by 10-cdc-ether.link and
+#  handled like the modem - see the guide.)
+[Match]
+Driver=r8152 ax88179_178a asix
+
+[Link]
+RequiredForOnline=no
+
+[Network]
+DHCP=ipv4
+
+[DHCPv4]
+RouteMetric=200
