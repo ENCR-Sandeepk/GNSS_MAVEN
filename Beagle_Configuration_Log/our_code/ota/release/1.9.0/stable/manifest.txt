@@ -1,0 +1,9 @@
+version=1.9.0
+channel=stable
+package=gnss_update_1.9.0.tar.gz
+sha256=2042f19d92a5cc084dff7d585b4296c91b7236117efa87e30c0fbbbd3fa1c198
+size=657733
+has_linux=no
+pilot_passed=yes
+min_updater=1
+created=2026-12-18 13:41:19
