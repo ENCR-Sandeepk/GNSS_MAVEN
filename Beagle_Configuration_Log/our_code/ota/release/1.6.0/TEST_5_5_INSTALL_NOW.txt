@@ -1,0 +1,25 @@
+TEST 5.5  -  UI "Install now" button with package 1.6.0 (UI only)
+=================================================================
+Board: 192.168.10.100   (now on channel=pilot, installed 1.5.0)
+Package: this folder\pilot\  (3 files, signed and verified on PC 2026-12-17)
+
+1. FileZilla  (122.15.209.75, port 50004, plain FTP, passive, user OTAGNSS)
+   Upload the 3 files in  release\1.6.0\pilot\  to  /gnss_update/pilot/  (overwrite).
+   Right-click manifest.txt on the server > View: must show version=1.6.0.
+
+2. Browser:  http://192.168.10.100:8080  > Settings > Software Update
+   a. Press "Check now"   -> should say 1.6.0 is available / staged.
+   b. Press "Install now" -> status goes WAITING (max 2 min) -> INSTALLING
+      -> CONFIRMING (~2 min health check) -> IDLE, installed 1.6.0.
+      The page may reload or briefly not answer while the UI files are replaced.
+   c. Check that the "Turn Off" and "Install now" buttons line up with the
+      other buttons (no left offset).
+
+3. Expected result
+   - Board command:  sudo /opt/gnss-update/gnss-updater status
+       installed_version=1.6.0   state=IDLE
+   - New report in FTP /gnss_update/reports/  with result=OK
+
+If it fails: send Claude the output of
+   sudo tail -50 /var/lib/gnss-update/updater.log
+   cat /run/gnss-update/status

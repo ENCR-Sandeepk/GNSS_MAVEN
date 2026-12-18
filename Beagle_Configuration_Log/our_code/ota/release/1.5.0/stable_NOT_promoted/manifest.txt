@@ -1,0 +1,9 @@
+version=1.5.0
+channel=stable
+package=gnss_update_1.5.0.tar.gz
+sha256=be448703436582c4d30dddbac207bdd9cb843192f7ed8834619b63a87f44265e
+size=663
+has_linux=yes
+pilot_passed=no
+min_updater=1
+created=2026-12-16 09:41:55

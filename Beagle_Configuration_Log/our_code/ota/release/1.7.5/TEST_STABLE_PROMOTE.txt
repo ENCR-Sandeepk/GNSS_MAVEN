@@ -1,0 +1,32 @@
+TEST  -  STABLE PROMOTE of 1.7.5
+================================
+Promoted on the PC 2026-12-18 11:48 (bash make_release.sh promote 1.7.5):
+  release\1.7.5\stable\  = same package as pilot, manifest channel=stable,
+  pilot_passed=yes, signed.  Pilot result: bench board result=OK (11:40).
+
+FTP state before this test (read from the board 11:49):
+  /gnss_update/stable/  -> 1.5.0 (old Linux TEST package from test 5.4)
+  /gnss_update/pilot/   -> 1.7.6 (the deliberately BAD rollback test)
+
+1. FileZilla  - stable folder
+   Open /gnss_update/stable/ on the server.
+   Upload the 3 files of  release\1.7.5\stable\  (overwrite manifest.txt and
+   manifest.txt.sig). Then DELETE the old  gnss_update_1.5.0.tar.gz  there.
+   View manifest.txt -> version=1.7.5, channel=stable.
+
+2. FileZilla  - pilot folder (put a good version back)
+   Open /gnss_update/pilot/. Upload the 3 files of  release\1.7.5\pilot\
+   (overwrite). Then DELETE  gnss_update_1.7.6.tar.gz  there.
+   View manifest.txt -> version=1.7.5, channel=pilot.
+
+3. Tell Claude "uploaded". Claude then, on the bench board:
+   - sets channel=stable (backup of device.conf kept)
+   - runs a check through the UI request path
+     expected: "Up to date. Version 1.7.5 is the newest version."
+     (= stable manifest downloaded, signature valid, channel stable accepted)
+   - sets channel back to pilot
+
+Field devices on channel stable will from now on get 1.7.5 (UI with the
+update dialog). Note: the dialog/progress needs updater 2 on the device
+(install_ota.sh of 2026-12-18); with updater 1 the page shows only the
+simple status.

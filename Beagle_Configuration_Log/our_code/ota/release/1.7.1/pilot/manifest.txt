@@ -1,0 +1,9 @@
+version=1.7.1
+channel=pilot
+package=gnss_update_1.7.1.tar.gz
+sha256=d76517feaa95ae65c4732952712416458f6e38ec5f556d3fcd23b6750e1d6f10
+size=28342
+has_linux=no
+pilot_passed=no
+min_updater=1
+created=2026-12-18 11:07:29

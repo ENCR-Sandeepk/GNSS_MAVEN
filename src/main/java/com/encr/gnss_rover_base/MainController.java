@@ -54,6 +54,7 @@ public class MainController {
 
         File controlFile = CONTROL_FILE_PATH.toFile();
         writeVersionFile(jarDir);
+        com.encr.gnss_rover_base.tool.OtaHooks.startHeartbeat();
         log("Controller started safely...");
 
         // Storage retention: purge CSVs older than DATA_RETENTION_DAYS from

@@ -175,7 +175,13 @@ public class FTPUploaderThread extends Thread {
 
         } finally {
             isRunning = false;
+            com.encr.gnss_rover_base.tool.OtaHooks.markSafePoint();
         }
+    }
+
+    /** True while an upload pass is running (used by the OTA sleep hold). */
+    public static boolean isUploading() {
+        return isRunning;
     }
 
     // =====================================================

@@ -168,6 +168,7 @@ public class Tool {
     public static void set_next_wawkeup_time_and_sleep() {
 
         Tool.dbg("Sleep", "set_next_wawkeup_time_and_sleep() ENTERED");
+        OtaHooks.holdSleepForUpdate();   // OTA: max 10 min, never blocks on error
         TcpClientService.sendStatusCode(Constant.STAT_PREPARE_SLEEP);
         try {
             Tool.dbg("Sleep", "stopping watchdog scheduler + sending WATCHDOG DISABLE (connected=" + TcpClientService.isConnected() + ")");

@@ -1,0 +1,82 @@
+GNSS Rover/Base  -  OVER-THE-AIR (OTA) UPDATE  -  AGREED PLAN  (Dec 12 2026)
+==========================================================================
+
+GOAL
+  Update JAR, UI, server.c (compiled on device), other folders and Linux
+  settings on field devices over the internet. Any failure -> automatic
+  rollback; the device must never stop working.
+
+1. SERVER (separate FTP server + separate FTP user)
+  Device file /etc/gnss-update/server.conf (root only): host, port, user,
+  password, folder. Changed ONLY by a signed update: new file is tested
+  (login + signed manifest readable) before switching; old one kept.
+  Rule: prepare the new server first, keep the old one until all devices
+  report from the new one.
+
+  FTP layout:
+    /gnss_update/stable/  manifest.txt, manifest.txt.sig, gnss_update_X.Y.Z.tar.gz
+    /gnss_update/pilot/   same layout (pilot devices only)
+    /gnss_update/devices/<serial>.txt   puts a device on pilot / holds a version
+    /gnss_update/reports/<serial>_<YYYYMMDD_HHMMSS>.txt
+
+  Security: FTP is plain text, so every manifest/package is signed on the PC
+  (private key stays on PC, devices hold the public key). Unsigned or wrong
+  signature = ignored.
+
+2. UPDATER = separate root program (gnss-updater, systemd), not part of the
+   JAR, so it can roll back a broken JAR. Updates itself with two copies +
+   self-test.
+
+3. PACKAGE (only changed parts)
+    VERSION, CHANGES.txt, contents.txt (sha256 of every file)
+    jar/  ui/  server/server.c  files/  linux/(apply.sh verify.sh undo.sh files_touched.txt)
+    optional: server.conf (server change)
+
+4. FLOW
+  check signed manifest -> download (resumable) + sha256 -> pre-check with
+  NOTHING changed (unpack, verify files, compile server.c in staging, jar is
+  valid, bash -n) -> wait for safe point -> backup (keep 2 versions) ->
+  install (copy+rename, state file per step) -> health check (<=3 min):
+  gnss.service stays active 2 min, Java heartbeat fresh, UI on 8080 answers,
+  ap0 up, FTP server reachable -> OK: report | FAIL: restore backup, re-check,
+  mark version "bad, never retry", report.
+  Power cut: on boot the state file tells where it stopped -> roll back.
+  New version not confirmed healthy within 10 min -> roll back + reboot (max 2).
+
+5. WHEN
+  Continuous: check every 6 h (random minute); install right after a data
+    file is closed+uploaded (Java "safe point" flag). Data gap 30-60 s (accepted).
+  Burst: check at every wake-up; install after measurement+upload, before
+    SETALARM; Java holds sleep while /run/gnss-update.lock exists (max 10 min).
+  Never during first base-line collection or during an upload.
+  Manual (UI "Software Update" panel): version, last check, last result,
+    buttons Check now / Install now (waits for next safe point).
+
+6. LINUX SCRIPTS (strictest)
+  apply.sh + verify.sh + undo.sh + files_touched.txt are mandatory, else rejected.
+  Updater itself backs up files_touched; timeouts; verify fail -> undo.sh +
+  restore backup; internet check mandatory; reboot covered by boot watchdog.
+  ENFORCED PILOT: a stable device refuses a Linux-script package unless the
+  signed manifest says pilot_passed=yes. The release tool sets it only on
+  "promote", after the pilot devices' reports for that version are OK.
+
+7. REPORTING
+  Only when something happens (install OK / rolled back / error / server
+  change). File reports/<serial>_<YYYYMMDD_HHMMSS>.txt: serial (.sys_cal.dat),
+  version, mode, result, failed step, last 20 log lines.
+
+8. RELEASE TOOL (PC): make_release.bat -> collects parts, writes contents +
+  manifest, signs, output folder for pilot/; "promote" -> stable.
+  Key pair created once. BACK UP the private key (lost = no updates,
+  leaked = others can publish).
+
+9. PHASES (each tested on bench board before the next)
+  1 updater core (CLI)   2 fault-injection tests (bad sig, broken jar, compile
+  fail, power cut, network-breaking script, FTP down)   3 Java integration
+  (safe point, burst hold, heartbeat, 6 h)   4 UI + server.c endpoints
+  5 Linux scripts, watchdog, reports, release tool   6 install/undo + guide
+
+10. LIMITS
+  First updater install on each device is manual (like Features 1-3).
+  Absolute zero failure cannot be guaranteed (SD card failure etc.); every
+  case we can foresee rolls back automatically.

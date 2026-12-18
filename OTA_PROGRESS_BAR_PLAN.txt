@@ -1,0 +1,140 @@
+GNSS Rover/Base  -  SOFTWARE UPDATE PROGRESS BAR  -  PROPOSAL
+==============================================================
+Written 2026-12-18.  Status: PROPOSAL - nothing changed yet. Needs your OK.
+
+1. WHAT YOU WILL SEE (Web UI > Settings > Software Update)
+----------------------------------------------------------
+  Install now:
+    [#############-----------------]  42 %
+    Step 3 of 5: Waiting for a safe moment to install (data upload)
+    Time remaining: about 2 min 35 s  (at most 3 min 10 s)
+
+  Check now:
+    [##########################----]  85 %
+    Downloading version 1.6.0: 22 KB of 26 KB  (1.2 KB/s)
+    Time remaining: about 4 s
+
+  When finished, the bar is replaced by ONE clear result box:
+    GREEN   "Version 1.6.0 installed and working. (took 4 min 12 s)"
+    GREEN   "Up to date. Installed 1.6.0 is the newest version."
+    BLUE    "Version 1.6.0 downloaded and checked. Press Install now."
+    RED     failure message + what it means + what to do (section 4)
+  The result box stays until the next Check now / Install now.
+  Buttons are disabled while an update runs (no double presses).
+
+2. STEPS AND HOW "TIME REMAINING" IS CALCULATED
+-----------------------------------------------
+  Install now (manual)                         progress   time used for remaining
+  1 Connect + read manifest + signature         0- 5 %    ~5 s
+  2 Download package                            5-30 %    from real speed:
+                                                          (size - downloaded) / speed
+  3 Pre-check (sha256, signature, compile        30-35 %   ~5 s (+ ~40 s if the
+    server.c on the device if included)                   package has server.c)
+  4 Wait for network time + safe moment          35-50 %   real countdown, max 2 min
+    (ends early when the data upload finishes)            ("at most" shown)
+  5 Backup + install files + restart services    50-55 %   ~10 s
+  6 Health check (services stay up 120 s,        55-100 %  real countdown
+    UI, hotspot, Java heartbeat, FTP)
+  Check now uses steps 1-3 only (0-100 %).
+
+  Honest timing: steps 2, 4 and 6 are real measurements / countdowns.
+  Step 4 can finish EARLY (safe moment reached), so the UI shows
+  "about X (at most Y)". Between status updates the bar and the timer
+  move smoothly in the browser every second.
+
+  If something fails during install, the bar turns ORANGE:
+    "Problem found - restoring the previous version (1.5.0)..."
+    with its own countdown (restore + health check, ~2.5 min),
+    then the RED result box.
+
+3. WHILE THE UI ITSELF IS UPDATED
+---------------------------------
+  When a package replaces server.c or the web UI, the page can stop
+  answering for a few seconds. Today this looks like nothing happens.
+  New: "Web server restarting - reconnecting..." and the bar continues
+  when the board answers again. If no answer for 5 min:
+  "Lost contact with the device. Reload the page."
+
+4. FAILURE MESSAGES (exact text shown, RED box)
+-----------------------------------------------
+  Cannot reach update server
+    "Cannot connect to the update server (122.15.209.75:50004).
+     Check the internet connection of the device. Nothing was changed."
+  Manifest missing on server
+    "No update found on the server for channel 'pilot'
+     (manifest.txt missing). Nothing was changed."
+  Signature invalid
+    "The update on the server is NOT signed with the company key and was
+     ignored for safety. Nothing was changed."
+  Download failed / sha256 wrong
+    "Download of 1.6.0 failed (network). It continues automatically at
+     the next check." / "...file is damaged and was deleted."
+  Not enough disk space
+    "Not enough free space on the device (needs X MB, free Y MB)."
+  Pre-check failed (e.g. server.c does not compile)
+    "Version 1.6.0 was rejected before installing (reason). Nothing was
+     changed. This version will not be tried again."
+  Pilot rule
+    "Version 1.5.0 changes Linux settings and has not passed pilot
+     testing. Not allowed on this device (channel stable)."
+  Daily reboot window
+    "Updates are not installed between 15:40 and 16:20 (daily restart).
+     Try again after 16:20."
+  Updater busy
+    "An automatic update is already running. Please wait for it."
+    (today such a press is silently dropped)
+  Rolled back
+    "Version 1.6.0 was installed but failed its check (reason, e.g.
+     'web server did not stay running'). The previous version 1.5.0 was
+     restored and is working. 1.6.0 will not be tried again."
+  Rollback also unhealthy (rare)
+    "Version 1.6.0 failed and the previous version was restored, but the
+     device still reports a problem (reason). Contact support."
+  Version previously failed
+    "Version 1.6.0 failed before on this device and is skipped. A newer
+     version is needed."
+  Device rebooted during install (power cut)
+    "The device restarted during the update. The update was
+     recovered/rolled back automatically: (result)."
+
+5. WHAT CHANGES (technical)
+---------------------------
+  gnss-updater.sh (bench board: re-run install_ota.sh; keeps password,
+  channel, state)
+    - writes extra lines into /run/gnss-update/status (no secrets):
+        step=2/6  step_name=...  percent=..  message=...
+        step_ends=<epoch> step_max=<epoch>  run_started=<epoch>
+        result=OK|UP_TO_DATE|STAGED|FAILED|ROLLED_BACK|...  result_msg=...
+    - download runs with a small progress loop (file size every 2 s).
+    - every exit path above writes its exact result message.
+    - busy-updater requests write the "already running" result.
+    - same install/rollback logic as today; only status reporting added.
+  server.c   NO change (it already passes the status file through).
+  app.js / index.html / style.css   progress bar, result box, button
+             lock, smooth 1 s countdown, reconnect message.
+             Delivered as OTA package 1.7.0 (ui) - this also tests the
+             updater again.
+
+  Compatibility: new UI with an old updater shows today's simple status;
+  old UI with the new updater ignores the extra lines. No risk if one
+  side is updated before the other.
+
+6. TESTS (bench board)
+----------------------
+  P1 Check now, nothing new        -> green "Up to date"
+  P2 Check now, new version         -> bar with download KB + blue result
+  P3 Install now (UI package)       -> all steps, countdowns, green result
+  P4 FTP unreachable (test copy of server.conf with wrong port)
+                                    -> red "Cannot connect..." in < 1 min
+  P5 Forged manifest                -> red "NOT signed..."
+  P6 Bad package (rollback)         -> orange restoring bar, red result
+  P7 Press Install now twice / during automatic run -> clear message
+  P8 Package with server.c          -> "reconnecting" then continues
+  P9 Inside 15:40-16:20             -> red daily window message
+
+7. DECISIONS FOR YOU
+--------------------
+  [ ] OK with the look in section 1 and the messages in section 4?
+  [ ] Show the FTP address in the "cannot connect" message, or only
+      "update server"?  (users of the UI can see it)
+  [ ] Go ahead: updater + UI changes, then package 1.7.0 for test P3.

@@ -265,13 +265,55 @@ int is_serial_locked(void) {
     return load_and_decrypt_serial(serial, sizeof(serial));
 }
 
+// ---- HTTP request helpers ----
+// Header names are case-insensitive in HTTP ("Content-Length", "content-length"),
+// and there may be any number of spaces after the colon. Returns a pointer to the
+// header value inside req (ends at \r or \n), or NULL. Looks only at the header
+// block (between the request line and the empty line).
+const char *find_header(const char *req, const char *name) {
+    size_t n = strlen(name);
+    const char *end = strstr(req, "\r\n\r\n");
+    const char *p = strstr(req, "\r\n");          /* skip the request line */
+    while (p && (!end || p < end)) {
+        p += 2;
+        if (strncmp(p, "\r\n", 2) == 0) break;     /* empty line: end of headers */
+        size_t i = 0;
+        while (i < n && p[i] && tolower((unsigned char)p[i]) == tolower((unsigned char)name[i])) i++;
+        if (i == n && p[n] == ':') {
+            const char *v = p + n + 1;
+            while (*v == ' ' || *v == '\t') v++;
+            return v;
+        }
+        p = strstr(p, "\r\n");
+    }
+    return NULL;
+}
+
+// Read until the whole header block ("\r\n\r\n") has arrived - a client or the
+// network may deliver it in several pieces. Returns the bytes read (0 = nothing),
+// buf is always 0-terminated. Stops when buf is full or the socket times out.
+int recv_request_head(socket_t s, char *buf, int cap) {
+    int total = 0;
+    buf[0] = '\0';
+    while (total < cap - 1) {
+        int r = recv(s, buf + total, cap - 1 - total, 0);
+        if (r <= 0) break;
+        total += r;
+        buf[total] = '\0';
+        if (strstr(buf, "\r\n\r\n")) break;
+    }
+    return total;
+}
+
 // Check HTTP Basic Auth header against admin credentials
 // Returns 1 if authenticated, 0 if not
 int check_basic_auth(const char *request) {
-    const char *auth = strstr(request, "Authorization: Basic ");
+    const char *auth = find_header(request, "Authorization");
     if (!auth) return 0;
+    if (strncmp(auth, "Basic ", 6) != 0 && strncmp(auth, "basic ", 6) != 0) return 0;
 
-    auth += 21; // skip "Authorization: Basic "
+    auth += 6; // skip "Basic "
+    while (*auth == ' ') auth++;
     char encoded[256];
     int i = 0;
     while (auth[i] && auth[i] != '\r' && auth[i] != '\n' && i < (int)sizeof(encoded) - 1) {
@@ -1235,6 +1277,30 @@ void handle_post(socket_t client_sock, const char *path, char *body) {
         fprintf(fp, "password=%s\n", pass);
         fclose(fp);
         write_log("Wi-Fi hotspot password changed from the web UI");
+    } else if (strcmp(path, "/update_request") == 0) {
+        /*
+         * OTA: "action=check" or "action=install". Only these two words are
+         * written to update_request.txt; gnss-updater-request.path (root) starts
+         * /opt/gnss-update/gnss-updater, which accepts nothing else.
+         */
+        char act[32] = {0};
+        form_value(decoded, "action", act, sizeof(act));
+        if (strcmp(act, "check") != 0 && strcmp(act, "install") != 0) {
+            const char *resp = "HTTP/1.1 400 Bad Request\r\nContent-Type: text/plain\r\n\r\nUnknown update action";
+            send(client_sock, resp, (int)strlen(resp), 0);
+            return;
+        }
+        ensure_dir(CONFIG_DIR);
+        FILE *fp = fopen(CONFIG_DIR "update_request.txt", "w");    /* no update.flag: not a GNSS setting */
+        if (!fp) {
+            const char *resp = "HTTP/1.1 500 Internal Server Error\r\nContent-Type: text/plain\r\n\r\nCannot write update_request.txt";
+            send(client_sock, resp, (int)strlen(resp), 0);
+            return;
+        }
+        fprintf(fp, "action=%s\n", act);
+        fclose(fp);
+        write_log(strcmp(act, "install") == 0 ? "Software update: install requested from the web UI"
+                                              : "Software update: check requested from the web UI");
     } else if (strcmp(path, "/save_serial") == 0) {
         // ---- WRITE-ONCE CHECK: If serial already exists and is valid, REJECT ----
         int lock_status = is_serial_locked();
@@ -1287,7 +1353,7 @@ void handle_post(socket_t client_sock, const char *path, char *body) {
 // Handle a connected client (single request-response)
 void handle_client(socket_t client_sock) {
     char buffer[BUFFER_SIZE];
-    int bytes_received = recv(client_sock, buffer, sizeof(buffer) - 1, 0);
+    int bytes_received = recv_request_head(client_sock, buffer, (int)sizeof(buffer));
     if (bytes_received <= 0) {
         close_socket(client_sock);
         return;
@@ -1354,6 +1420,28 @@ void handle_client(socket_t client_sock) {
                  "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nCache-Control: no-store\r\nContent-Length: %d\r\n\r\n", olen);
         send(client_sock, header, (int)strlen(header), 0);
         send(client_sock, out, olen, 0);
+
+    } else if (strncmp(buffer + 4, "/update_status", 14) == 0) {
+        /* OTA status written by the root updater (no secrets in it). */
+        size_t len;
+        char *data = read_file_to_buffer("/run/gnss-update/status", &len);
+        if (!data) {
+            const char *resp = "HTTP/1.1 404 Not Found\r\nContent-Type: text/plain\r\nCache-Control: no-store\r\n\r\n";
+            send(client_sock, resp, (int)strlen(resp), 0);
+        } else {
+            /* a request file not yet picked up -> show it as REQUESTED */
+            FILE *rq = fopen(CONFIG_DIR "update_request.txt", "r");
+            const char *extra = "";
+            if (rq) { fclose(rq); extra = "state=REQUESTED\n"; }
+            char header[256];
+            snprintf(header, sizeof(header),
+                     "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nCache-Control: no-store\r\nContent-Length: %zu\r\n\r\n",
+                     len + strlen(extra));
+            send(client_sock, header, (int)strlen(header), 0);
+            if (extra[0]) send(client_sock, extra, (int)strlen(extra), 0);
+            send(client_sock, data, (int)len, 0);
+            free(data);
+        }
 
     } else if (strncmp(buffer + 4, "/load_hotspot", 13) == 0) {
         /* Report only the hotspot NAME (never the password) from hostapd.conf. */
@@ -1478,14 +1566,19 @@ else {
         }
 
         int content_length = 0;
-        char *cl_header = strstr(buffer, "Content-Length:");
+        const char *cl_header = find_header(buffer, "Content-Length");
         if (cl_header) {
-            sscanf(cl_header, "Content-Length: %d", &content_length);
+            content_length = atoi(cl_header);
+            if (content_length < 0) content_length = 0;
         }
 
         char *body_start = strstr(buffer, "\r\n\r\n");
         if (!body_start) {
-            printf("No body found.\n");
+            /* headers incomplete (too big, or the client stopped sending) - answer
+               instead of leaving the browser waiting for nothing */
+            printf("POST %s: incomplete request headers.\n", path);
+            const char *resp = "HTTP/1.1 400 Bad Request\r\nContent-Type: text/plain\r\n\r\nIncomplete request";
+            send(client_sock, resp, (int)strlen(resp), 0);
         } else {
             body_start += 4;
             int header_len = (int)(body_start - buffer);

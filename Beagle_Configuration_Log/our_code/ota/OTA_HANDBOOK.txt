@@ -1,0 +1,593 @@
+=============================================================================
+  GNSS ROVER / BASE  -  OTA (OVER-THE-AIR) UPDATE  -  COMPLETE HANDBOOK
+=============================================================================
+Written 2026-12-18. Read this first when you come back to OTA after a long time.
+
+State when written:
+  Bench board 192.168.10.100 : program version 1.8.0, updater 2, channel pilot
+  FTP /gnss_update/pilot/    : 1.8.0  (server.c request-reading fix)
+  FTP /gnss_update/stable/   : 1.7.5  (web page with update dialog)
+  Field devices              : OTA NOT installed yet (see 9 + 10)
+
+Contents
+  1. Quick facts (where everything is)
+  2. How OTA works - the big picture
+  3. How OTA works - step by step on the device
+  4. Safety: signatures, checks, rollback
+  5. Making a release (Java, UI, server.c, files, Linux settings)
+  6. Publishing: pilot first, then stable
+  7. Changing the update-FTP login / server THROUGH OTA
+  8. Installing / upgrading / removing the updater on a device
+  9. Before the first field rollout (IMPORTANT)
+ 10. Things that are easy to forget
+ 11. Troubleshooting + useful commands
+ 12. Backup checklist (and the "0.0.1" backup)
+ 13. History of tests and versions
+
+-----------------------------------------------------------------------------
+1. QUICK FACTS
+-----------------------------------------------------------------------------
+PC (Windows)
+  Project            D:\ClaudeWorkSpace\GNSS_Rover_Base
+  OTA folder         D:\ClaudeWorkSpace\GNSS_Rover_Base\Beagle_Configuration_Log\our_code\ota
+    gnss-updater.sh    the updater (runs on the device as root)
+    make_release.sh    builds signed packages on the PC (Git Bash)
+    install_ota.sh     installs the updater on a device
+    undo_ota.sh        removes the updater from a device
+    gnss_serial.c, serial_reader.c/.h   small tool: device serial for reports
+    keys\update_priv.pem   SECRET signing key  (see 4 and 12)
+    keys\update_pub.pem    public key, copied to every device
+    release\<version>\pilot\   and  \stable\   built packages
+    OTA_UPDATE_GUIDE.txt   short user guide
+    OTA_HANDBOOK.txt       this file
+  Other documents (project folder)
+    OTA_UPDATE_PLAN.txt        original design + decisions (Dec 12 2026)
+    OTA_PROGRESS_BAR_PLAN.txt  progress bar / messages design
+    OTA_BACKUP_SERVER_PLAN.txt free backup server (GitHub) - plan only, NOT built
+    release\<ver>\TEST_*.txt   step lists of each test
+
+Update FTP server
+  Host 122.15.209.75, port 50004, plain FTP, PASSIVE mode, user OTAGNSS
+  Password: NOT written in any project file (on purpose). Keep it in a safe
+  place (password manager). Devices store it in /etc/gnss-update/server.conf.
+  Folders:
+    /gnss_update/pilot/    3 files: package .tar.gz, manifest.txt, manifest.txt.sig
+    /gnss_update/stable/   3 files: same, for normal field devices
+    /gnss_update/reports/  devices upload a report here after every event
+
+Device (BeaglePlay, Debian 12, user debian)
+  Program files the OTA can replace
+    /home/debian/GNSS_Rover_Base.jar     Java program   (gnss.service)
+    /home/debian/gnss/index.html + /home/debian/gnss/ui/   web page
+    /home/debian/server.c + /home/debian/gnss_gui_server   web server
+                                          (gnss_gui_server.service, port 8080)
+  Updater files
+    /opt/gnss-update/gnss-updater        the updater (copy of gnss-updater.sh)
+    /etc/gnss-update/server.conf         FTP login (root only, mode 600)
+    /etc/gnss-update/device.conf         channel=pilot | channel=stable
+    /etc/gnss-update/update_pub.pem      public key (checks signatures)
+    /etc/gnss-update/gnss_serial         prints the device serial
+    /var/lib/gnss-update/                state, log, backups, failed versions
+      installed_version  state  staged_version  last_check  last_result
+      outcome            (last result message shown on the web page)
+      bad_versions       (versions that failed - never tried again)
+      updater.log        (full log)
+      backup/<from>_to_<to>/   (backup of the last 2 installs)
+      staging/  download/  last_report.txt  boot_tries
+    /run/gnss-update/status    what the web page and the Java program read
+    /run/gnss-update/progress  only while a run is active (progress bar)
+  systemd units (made by install_ota.sh)
+    gnss-updater.timer           2 min after boot + every 6 h
+    gnss-updater.service         "gnss-updater update --timer"
+    gnss-updater-boot.service    "gnss-updater boot"  (power-cut recovery)
+    gnss-updater-request.path    watches ~/gnss/config/update_request.txt
+    gnss-updater-request.service "gnss-updater request" (web-page buttons)
+
+Versions in use
+  Updater version (UPDATER_VERSION in gnss-updater.sh): 2
+  Program version (OTA packages): 1.8.0 on the bench board
+
+-----------------------------------------------------------------------------
+2. HOW OTA WORKS - THE BIG PICTURE
+-----------------------------------------------------------------------------
+  PC (you)                         FTP server                 Device
+  --------                         ----------                 ------
+  1. build program (mvn etc.)
+  2. make_release.sh build  --->   pilot/  (3 files)  <---  pilot devices check,
+                                                             download, install,
+                                   reports/  <------------  upload a report
+  3. read reports: all OK?
+  4. make_release.sh promote --->  stable/ (3 files)  <---  field devices check,
+                                                             download, install
+                                   reports/  <------------  report
+
+The device always PULLS (it asks the FTP server). Nothing is pushed to it.
+
+A "package" = gnss_update_<version>.tar.gz. It can contain any mix of parts:
+  jar        the Java program
+  ui         the web page (index.html + ui/ folder)
+  server     server.c (compiled ON the device)
+  files      any other file, at any path
+  linux      scripts that change Linux settings
+  serverconf a new FTP login / server (see 7)
+manifest.txt describes the package (version, channel, sha256, size, ...).
+manifest.txt.sig is the signature of manifest.txt made with YOUR private key.
+
+When does a device look for updates?
+  - 2 min after every boot (in burst mode every wake-up is a boot)
+  - every 6 h (continuous devices; random 0-20 min delay so not all at once)
+  - when someone presses "Check now" or "Install now" on the web page
+    (Settings > Software Update)
+
+Two channels
+  pilot  : test devices (the bench board). New versions go here first.
+  stable : all normal field devices. Only after pilot reported OK.
+  A device's channel is in /etc/gnss-update/device.conf.
+  New installs start on "pilot" - field devices must be set to "stable" (8).
+
+-----------------------------------------------------------------------------
+3. HOW OTA WORKS - STEP BY STEP ON THE DEVICE
+-----------------------------------------------------------------------------
+A full run ("update") = CHECK, then WAIT, then INSTALL, then HEALTH CHECK.
+
+STEP 1 - CHECK  (state shown: CHECKING)
+  a. Reads channel from device.conf.
+  b. Downloads <channel>/manifest.txt and manifest.txt.sig from FTP.
+  c. Verifies the signature with update_pub.pem.  Wrong -> ignored, red message.
+  d. Reads version. Installs only if it is HIGHER than installed_version
+     (compared like 1.7.5 < 1.7.10 < 1.8.0). Same or lower -> "Up to date".
+  e. Skips versions listed in bad_versions (failed before on this device).
+  f. Pilot rule: a package with Linux scripts (has_linux=yes) is REFUSED on
+     channel stable unless it was promoted (pilot_passed=yes).
+  g. Checks free disk space, downloads the package (resumes after a break),
+     checks its sha256 against the manifest.
+  h. PRE-CHECK (nothing on the system changes yet):
+       - no dangerous paths / links in the package
+       - every file matches contents.txt checksums, VERSION matches
+       - JAR is a valid zip; UI has index.html + ui/
+       - server.c is COMPILED here (gcc). Compile error -> rejected
+       - Linux scripts present and syntax OK
+       - serverconf has host, user, password
+     Failure -> version added to bad_versions, report PRECHECK_FAILED,
+     red message "rejected before installing", nothing changed.
+  i. OK -> package unpacked to /var/lib/gnss-update/staging, state STAGED.
+     After "Check now" the page says (blue): "Version X is downloaded and
+     checked. Press Install now to install it."
+
+STEP 2 - WAIT FOR A SAFE MOMENT  (state: WAITING)
+  - If the clock is not yet set by NTP (board has NO battery clock), waits
+    for network time (max 5 min).
+  - Waits for a "safe point": the Java program writes /dev/shm/gnss_safe_point
+    after each data upload pass (and before burst sleep). Installing right
+    after an upload means no data is lost.
+  - Max wait: automatic 3 h, Install now 2 min. Then it installs anyway
+    (data logging stops ~1-3 min, which was accepted).
+  - Pressing Install now while an automatic run waits -> it installs within 2 min.
+  - Burst mode: the Java program holds its sleep (max 10 min) while the state
+    is CHECKING / WAITING / INSTALLING / CONFIRMING.
+  - Never installs between 15:40 and 16:20 (the device restarts every day
+    at 16:06). Red message, stays STAGED, try after 16:20.
+
+STEP 3 - INSTALL  (state: INSTALLING <version>)
+  a. Remembers: was the hotspot (ap0) up? Was the Java heartbeat alive?
+  b. BACKUP of every file the package will replace ->
+     /var/lib/gnss-update/backup/<old>_to_<new>/  (last 2 kept).
+     Backup fails -> nothing installed, red message.
+  c. Copies the parts:
+       jar     -> /home/debian/GNSS_Rover_Base.jar, restart gnss.service
+       ui      -> replaces /home/debian/gnss/ui/ and gnss/index.html
+       server  -> server.c + the binary compiled in pre-check,
+                  restart gnss_gui_server.service (page away a few seconds)
+       files   -> each file to its path (owner/mode kept), restart gnss.service
+       linux   -> runs apply.sh (5 min max), then verify.sh (2 min max);
+                  verify fails -> undo.sh + restore
+       serverconf -> tests the new login first (see 7)
+
+STEP 4 - HEALTH CHECK  (state: CONFIRMING <version>, about 2 min 20 s)
+  All must be true:
+    - gnss.service and gnss_gui_server.service stay running for 120 s
+      without restarting
+    - the web page answers on port 8080
+    - hotspot ap0 still there (if it was there before)
+    - Java heartbeat /dev/shm/gnss_heartbeat fresh (if it was alive before)
+    - the update FTP server can still be reached
+  OK   -> installed_version = new, state IDLE, report result=OK,
+          green "Version X installed and working (took ...)".
+  FAIL -> ROLLBACK (step 5).
+
+STEP 5 - ROLLBACK (automatic)
+  undo.sh (if Linux part) + restore all backed-up files, restart both
+  services, add version to bad_versions, health check again, report
+  ROLLED_BACK (or ROLLBACK_UNHEALTHY if still bad), red message with the
+  reason, e.g. "Update to version 1.7.6 failed (health check failed: the web
+  server stopped). Version 1.7.5 was restored and is working."
+
+POWER CUT / REBOOT during an update  (gnss-updater-boot.service)
+  state INSTALLING  -> rollback at next boot
+  state CONFIRMING  -> health check again; still failing (or 2 reboots) ->
+                       rollback; OK -> "confirmed after a restart"
+
+Web page (Settings > Software Update)
+  - Shows installed version, status, last check, last result.
+  - Check now / Install now: a DIALOG covers the page with a progress bar
+    (step x of y, detail, time remaining, "at most" for waits). Orange while
+    a rollback runs. At the end: green / blue / red result + OK.
+  - Automatic runs (6 h timer) show the bar inside the section instead,
+    the page stays usable (they can wait 3 h).
+  - Buttons are locked while a run is active; a second press during a run is
+    ignored by the device.
+  - After any UI update press Ctrl+F5 (otherwise the browser may show the old page).
+  How it is wired: button -> POST /update_request (server.c writes
+  ~/gnss/config/update_request.txt: action=check|install) -> the .path unit
+  starts "gnss-updater request" (root). The page polls GET /update_status,
+  which returns /run/gnss-update/status (state, versions, result_*, and while
+  running: run, step, step_name, detail, pct_from/to, step_start, step_est,
+  step_max, future_est, future_max, now).
+
+Reports  (/gnss_update/reports/<serial>_<YYYYMMDD_HHMMSS>.txt)
+  Only when something happens: result= OK | ROLLED_BACK | ROLLBACK_UNHEALTHY
+  | PRECHECK_FAILED, plus version, channel, updater, last 20 log lines.
+  Serial comes from ~/gnss/.sys_cal.dat; boards without it report
+  NOSERIAL-<mac> (the bench board: NOSERIAL-3408e184e8c3).
+
+-----------------------------------------------------------------------------
+4. SAFETY: WHY A WRONG FILE CAN NEVER BE INSTALLED
+-----------------------------------------------------------------------------
+  - manifest.txt is signed with keys\update_priv.pem (RSA-3072, SHA-256).
+    Devices check it with update_pub.pem. Without YOUR private key nobody can
+    make a package that devices accept - even if the FTP server is hacked.
+  - The manifest holds the sha256 of the package; contents.txt holds the
+    sha256 of every file inside.
+  - FTP itself is NOT encrypted: the FTP password could be read on the
+    network. That only allows reading/deleting files on the FTP server, not
+    installing anything (signature). Change the password if you suspect a leak (7).
+  - Every install is backed up and health-checked; failures roll back.
+  - The hardware watchdog of the board is never touched by OTA.
+
+  THE PRIVATE KEY (keys\update_priv.pem)
+    Lost   -> you can never publish an update again (devices would need the
+              new public key installed by hand over SSH, device by device).
+    Leaked -> someone could publish updates to your devices.
+    Keep 2 copies (e.g. USB stick + company safe). Never upload it, never
+    e-mail it, never put it on a device or in a public place.
+
+-----------------------------------------------------------------------------
+5. MAKING A RELEASE
+-----------------------------------------------------------------------------
+Tools on the PC
+  - Git Bash (bash, openssl, tar, sha256sum)   - make_release.sh
+  - JDK 17 + Maven                              - the Java program
+  - FileZilla                                   - upload to FTP
+  - PuTTY (pscp/plink)                          - deploy.bat, SSH to the board
+  Optional for testing server.c on the PC: MinGW gcc
+    (gcc server.c -o server.exe -lws2_32; port 8080 may be busy -> test copy
+     with "#define PORT 8091")
+
+Open Git Bash in the OTA folder:
+    cd /d/ClaudeWorkSpace/GNSS_Rover_Base/Beagle_Configuration_Log/our_code/ota
+
+5.1 Choose the version number
+  - ALWAYS higher than every version used before (also higher than versions
+    that failed). Last used: 1.8.0.  Next e.g. 1.8.1 (small fix) or 1.9.0.
+  - Never reuse a number, never go down. A device ignores lower/equal versions
+    and skips versions in its bad_versions list.
+  - Optional habit: also write the number in the program's version text.
+
+5.2 Prepare each part
+  JAVA PROGRAM (part "jar")
+    1. Change code in src\ ...
+    2. In the project folder: mvn clean package
+       -> target\GNSS_Rover_Base.jar   (use this one, NOT original-GNSS_Rover_Base.jar)
+    3. Test it on the bench board first if possible (deploy.bat option 1).
+  WEB PAGE (part "ui")
+    Edit gnss\index.html, gnss\ui\app.js, gnss\ui\style.css.
+    The WHOLE gnss\ui folder replaces the one on the device - keep all files in it.
+  WEB SERVER (part "server")
+    Edit server.c. The device compiles it with: gcc server.c -o gnss_gui_server -pthread
+    A compile error on the device = package rejected, nothing changed.
+    Tip: compile it on the bench board first (copy to /tmp, gcc there).
+  OTHER FILES (part "files")
+    Create D:\ClaudeWorkSpace\GNSS_Rover_Base\ota_parts\files\ as a mirror of
+    the device paths, e.g.
+       ota_parts\files\home\debian\gnss\config\something.txt
+         -> installed to /home/debian/gnss/config/something.txt
+    Existing files keep owner and mode. New files under /home/debian belong
+    to debian, others to root. gnss.service is restarted.
+    Delete ota_parts\ after building.
+  LINUX SETTINGS (part "linux")  - strictest rules
+    ota_parts\linux\ must contain ALL four:
+      apply.sh           makes the change (root, max 5 min)
+      verify.sh          exit 0 only if the change is correct (max 2 min)
+      undo.sh            reverses the change
+      files_touched.txt  every file apply.sh changes, absolute paths, one per line
+    The updater backs up files_touched itself. Keep scripts small. Never touch
+    the hardware watchdog. Test on the bench board. Pilot is ENFORCED.
+    Example (harmless test used in 1.5.0):
+      apply.sh  : echo "test" > /etc/gnss-ota-test.conf
+      verify.sh : grep -q test /etc/gnss-ota-test.conf
+      undo.sh   : rm -f /etc/gnss-ota-test.conf
+      files_touched.txt : /etc/gnss-ota-test.conf
+  NEW FTP LOGIN (part "serverconf")  -> see chapter 7.
+
+5.3 Build
+    bash make_release.sh build <version> <parts...>
+  Examples
+    bash make_release.sh build 1.8.1 jar
+    bash make_release.sh build 1.8.1 ui
+    bash make_release.sh build 1.8.1 server
+    bash make_release.sh build 1.9.0 jar ui server        (full program)
+    bash make_release.sh build 1.9.1 linux
+  Output: release\<version>\pilot\  with 3 files. The script prints
+  "Verified OK" (signature checked).
+  Put only the parts that changed (smaller download, smaller risk) - BUT see 9
+  about new devices.
+  The script converts .sh/.txt/.conf/.c files to Linux line endings itself.
+
+-----------------------------------------------------------------------------
+6. PUBLISHING: PILOT FIRST, THEN STABLE
+-----------------------------------------------------------------------------
+  1. FileZilla: site 122.15.209.75, port 50004, plain FTP, passive, OTAGNSS.
+     Upload the 3 files of release\<ver>\pilot\ to /gnss_update/pilot/
+     (overwrite). Delete the old .tar.gz in that folder.
+     Right-click manifest.txt > View -> must show the new version.
+  2. On a pilot device (bench board): web page, Ctrl+F5, Install now
+     (or wait for the 6 h timer). ~5 min: 2 min safe-point wait + install +
+     2 min 20 s health check.
+  3. Check /gnss_update/reports/: a new file with result=OK for EVERY pilot
+     device. Use the program a bit (save settings, data upload, ...).
+  4. Promote (PC, Git Bash, OTA folder):
+        bash make_release.sh promote <version>      (type YES)
+     -> release\<ver>\stable\  (same package, manifest channel=stable,
+        pilot_passed=yes, signed again)
+  5. Upload the 3 files of release\<ver>\stable\ to /gnss_update/stable/
+     (overwrite), delete the old .tar.gz there.
+  6. Field devices install it within 6 h (burst devices at their next wake-up).
+     Watch reports/.
+
+  Testing the stable files on the bench board (done for 1.7.5):
+     sudo cp /etc/gnss-update/device.conf /etc/gnss-update/device.conf.bak
+     echo channel=stable | sudo tee /etc/gnss-update/device.conf
+     web page: Check now  -> "Up to date" or it installs
+     echo channel=pilot | sudo tee /etc/gnss-update/device.conf
+
+  Bad version on pilot? Fix it and release a HIGHER number. Never put a bad
+  version in stable. The FTP pilot folder must always end up with a GOOD version.
+
+-----------------------------------------------------------------------------
+7. CHANGING THE UPDATE-FTP LOGIN OR SERVER THROUGH OTA
+-----------------------------------------------------------------------------
+What you can change: host, port, user, password, folder, active/passive mode.
+How it works: a package with part "serverconf" carries a new server.conf.
+On install the device:
+  1. backs up the old /etc/gnss-update/server.conf
+  2. TESTS the new login (lists the folder on the new server)
+  3. works   -> uses the new server.conf from now on
+     fails   -> keeps the OLD login (log: "new server NOT reachable")
+  4. health check (it must reach the update server) - fail -> rollback,
+     old login restored.
+
+GOLDEN RULE: the OLD login must keep working until EVERY device has switched.
+If you change the password on the FTP server first, the devices can no longer
+download the package that tells them the new password = they are cut off
+(then only SSH to each device can fix it).
+
+A. NEW PASSWORD (or new user) on the SAME server
+  1. On the FTP server create a NEW user (e.g. OTAGNSS2) with a new password
+     and the SAME folder /gnss_update (read + write for reports).
+     Keep the old user OTAGNSS working.
+  2. On the PC create the file
+       D:\ClaudeWorkSpace\GNSS_Rover_Base\ota_parts\server.conf
+     with exactly these lines (no spaces around "="):
+       host=122.15.209.75
+       port=50004
+       user=OTAGNSS2
+       password=NEW_PASSWORD
+       folder=/gnss_update
+       active_mode=no
+  3. Build:  bash make_release.sh build <new version> serverconf
+     (you may add other parts, but keep it alone if possible)
+  4. IMMEDIATELY delete ota_parts\ (it contains the password in plain text).
+  5. Pilot first: upload to pilot/, Install now on the bench board,
+     check its report and its log ("install: server changed to ...").
+     Board check:  sudo grep -E '^(host|port|user|folder)' /etc/gnss-update/server.conf
+     (do not print the password line)
+  6. Promote, upload to stable/.
+  7. Wait until EVERY field device has sent a report for this version
+     (the report is uploaded with the NEW login = proof it works).
+     Devices that are switched off will switch when they come back - keep the
+     old user until you are sure, weeks if needed.
+  8. Only then disable the old user OTAGNSS on the FTP server.
+
+B. NEW FTP SERVER (new host/port)
+  1. Prepare the new server: folders /gnss_update/pilot, /stable, /reports,
+     user with read/write. Copy the CURRENT manifest + package + .sig into its
+     pilot/ and stable/ (so devices that switch see "Up to date").
+  2. Same as A steps 2-8 with the new host/port/user/password.
+     From the moment a device switches, it reads pilot/ or stable/ on the NEW
+     server: upload all later releases to the new server (and, while some
+     devices are still on the old server, the serverconf release must stay
+     on the OLD server's folders).
+  3. Keep the old server running until every device reports from the new one.
+
+C. ONE DEVICE BY HAND (emergency, e.g. device cut off)
+  SSH to the device, then:
+     sudo nano /etc/gnss-update/server.conf     (edit, save)
+     sudo chmod 600 /etc/gnss-update/server.conf
+     sudo /opt/gnss-update/gnss-updater check   (test)
+  Or: sudo rm /etc/gnss-update/server.conf; sudo bash ~/ota/install_ota.sh
+      (asks the password again; note install_ota.sh has the host/port/user
+       of 2026 built in - edit it first if those changed).
+
+-----------------------------------------------------------------------------
+8. INSTALLING / UPGRADING / REMOVING THE UPDATER ON A DEVICE
+-----------------------------------------------------------------------------
+The updater itself is NOT updated by OTA (a running script must not replace
+itself). It is installed/upgraded over SSH with install_ota.sh.
+
+Install (or upgrade) - PC, cmd, in the OTA folder (board IP as needed):
+    plink -pw beagle debian@BOARD_IP "mkdir -p /home/debian/ota"
+    pscp -pw beagle gnss-updater.sh install_ota.sh undo_ota.sh gnss_serial.c serial_reader.c serial_reader.h keys/update_pub.pem debian@BOARD_IP:/home/debian/ota/
+  Board (SSH):
+    cd ~/ota && sed -i 's/\r$//' *.sh && sudo bash install_ota.sh
+      first time: asks the update-FTP password (stored only on the device)
+      re-run: keeps password, channel and state - safe for upgrades
+  Field device: set the channel to stable:
+    echo channel=stable | sudo tee /etc/gnss-update/device.conf
+  Check:
+    sudo /opt/gnss-update/gnss-updater status     (shows updater=2)
+
+Before upgrading the updater make a copy:
+    sudo cp -a /opt/gnss-update/gnss-updater /opt/gnss-update/gnss-updater.bak
+(The bench board has gnss-updater.v1_bak_20261218 = old updater 1.)
+
+Remove:  sudo bash ~/ota/undo_ota.sh   (program files stay; --purge also
+         deletes /var/lib/gnss-update with backups and log)
+
+Updater version vs program version
+  UPDATER_VERSION (now 2) is inside gnss-updater.sh. If a future package
+  needs a newer updater, raise UPDATER_VERSION, install the new updater on
+  all devices first, and set min_updater in the manifest (make_release.sh
+  writes min_updater=1 at the moment - change it there for that release).
+  Devices with an older updater then refuse the package with a clear message.
+
+-----------------------------------------------------------------------------
+9. BEFORE THE FIRST FIELD ROLLOUT  (IMPORTANT)
+-----------------------------------------------------------------------------
+  a. A device on which the updater is installed for the first time starts at
+     installed_version=1.0.0, whatever program it really has.
+     It then installs the newest package of its channel - but ONLY THE PARTS
+     INSIDE THAT PACKAGE. Stable is now 1.7.5 = web page only. A field device
+     with an old JAR or old server.c would get the new page but keep its old
+     JAR/server.c (the page needs server.c routes /update_status and
+     /update_request from 1.2.0+, and the Java OTA hooks from 1.1.0+).
+     => Before the rollout publish ONE FULL release with all parts, e.g.
+          mvn clean package
+          bash make_release.sh build 1.9.0 jar ui server
+        pilot it on the bench board, promote it, upload to stable/.
+     Or bring each field device up to date with deploy.bat before installing
+     the updater.
+  b. Install the updater on each device (8), set channel=stable, check the
+     first report in reports/.
+  c. Do it on ONE field device first, then a few, then all.
+  d. Not yet tested on full hardware: the burst-mode sleep hold during an
+     update, and the Rover+Base "Test Communication" test (test E, needs a
+     second board). Test them before rolling out to burst devices.
+
+-----------------------------------------------------------------------------
+10. THINGS THAT ARE EASY TO FORGET
+-----------------------------------------------------------------------------
+  [ ] Back up keys\update_priv.pem in 2 safe places (chapter 4).
+  [ ] Keep the FTP password somewhere safe - it is not in any project file.
+  [ ] Version numbers only go UP. Last used: 1.8.0. Failed numbers are
+      burned too (1.0.3, 1.0.4, 1.4.1, 1.7.6 failed on the bench board).
+  [ ] Pilot first, always. Stable only after result=OK reports.
+  [ ] After uploading, delete the OLD .tar.gz in that FTP folder, and View
+      manifest.txt to confirm the version.
+  [ ] After a test with a deliberately bad package, put a GOOD version back
+      into pilot/.
+  [ ] Ctrl+F5 in the browser after a UI update.
+  [ ] No installs 15:40-16:20 (daily restart 16:06) - "Install now" in that
+      window gives a red message.
+  [ ] The reports/ folder on FTP grows forever - clean it now and then
+      (keep the last months).
+  [ ] ota_parts\ (especially server.conf with a password) must be deleted
+      after building.
+  [ ] Field devices: channel=stable. New installs default to pilot!
+  [ ] The updater is upgraded by SSH (install_ota.sh), never by OTA.
+  [ ] FTP is plain text: if the FTP password may have leaked, change it (7A).
+  [ ] The web server (server.c) still sends the page files without
+      "no-cache" rules - if a browser ever shows an old page after an update,
+      Ctrl+F5 helps; a server.c change could add Cache-Control later.
+  [ ] Changing the signing key (new key pair) through OTA is possible in
+      theory (part "files" -> /etc/gnss-update/update_pub.pem, signed with the
+      OLD key) but was NEVER tested. Test on the bench board first, or install
+      the new public key over SSH with install_ota.sh.
+  [ ] The free backup update server (GitHub) is only a plan
+      (OTA_BACKUP_SERVER_PLAN.txt). If the FTP server is down, devices simply
+      try again later - nothing breaks.
+  [ ] The board has no battery clock: after a power cut the time is wrong until
+      NTP; the updater waits for NTP (max 5 min) before installing.
+  [ ] The bench board login and IP are in deploy.bat.
+
+-----------------------------------------------------------------------------
+11. TROUBLESHOOTING + USEFUL COMMANDS (board, SSH)
+-----------------------------------------------------------------------------
+  sudo /opt/gnss-update/gnss-updater status       state, versions, channel,
+                                                  bad versions, last 15 log lines
+  sudo tail -50 /var/lib/gnss-update/updater.log  full log
+  cat /run/gnss-update/status                     what the web page shows
+  sudo /opt/gnss-update/gnss-updater check        only check + download
+  sudo /opt/gnss-update/gnss-updater update --manual   check + install now
+  systemctl list-timers gnss-updater.timer        next automatic check
+  systemctl status gnss-updater-request.path      web-page button watcher
+  journalctl -u gnss-updater.service -n 50        timer runs
+  grep -h 'Software update' ~/gnss/logs/*         button presses seen by server.c
+
+  Message on the page / log                     Meaning -> what to do
+  "Cannot connect to the update server"         internet or FTP down -> check
+                                                 internet, FTP server
+  "...refused the login"                        wrong FTP user/password (7C)
+  "No update was found ... (file missing)"      manifest missing in that FTP folder
+  "NOT signed with the company key"             wrong/edited manifest or wrong
+                                                 key -> rebuild with make_release.sh
+  "rejected before installing: ..."             pre-check failed (reason given,
+                                                 e.g. server.c compile error) ->
+                                                 fix, release a higher version
+  "failed (health check failed: ...)"           rolled back; reason given
+  "failed before on this device and is skipped" version in bad_versions ->
+                                                 release a higher version
+  "not allowed on this device (channel stable)" Linux package not promoted
+  "not installed between 15:40 and 16:20"        try after 16:20
+  "already running"                              automatic run busy, wait
+  Page shows no dialog/bar                       old page in the browser ->
+                                                 Ctrl+F5
+  Nothing happens after a button press          check the request watcher:
+                                                 systemctl status gnss-updater-request.path
+
+  Remove a version from bad_versions (only if you are SURE it was not the
+  package's fault):  sudo nano /var/lib/gnss-update/bad_versions
+  Better: release a higher version.
+
+-----------------------------------------------------------------------------
+12. BACKUP CHECKLIST  (and the "0.0.1" backup)
+-----------------------------------------------------------------------------
+Back up the WHOLE project folder D:\ClaudeWorkSpace\GNSS_Rover_Base. It contains:
+  - src\, pom.xml                 Java program source
+  - gnss\ (index.html, ui\)       web page
+  - server.c                      web server
+  - deploy.bat and other tools
+  - Beagle_Configuration_Log\our_code\ota\   updater, scripts, keys, releases,
+                                             backups, this handbook
+  - OTA_*.txt plan documents
+The backup contains keys\update_priv.pem (SECRET) -> store the backup in a
+safe place, not on a shared drive or public cloud.
+Also keep separately: the FTP password, the board login.
+
+About the name "0.0.1": if you call this BACKUP "0.0.1", that is only a name
+for the backup archive. It is NOT an OTA version number. Devices are already
+on OTA version 1.8.0 - an OTA package numbered 0.0.1 would be ignored as
+"older". OTA packages must continue from 1.8.0 upwards (1.8.1, 1.9.0, ...).
+Suggested archive name: GNSS_Rover_Base_backup_0.0.1_2026-12-18 (OTA 1.8.0).
+
+-----------------------------------------------------------------------------
+13. HISTORY OF TESTS AND VERSIONS (bench board, all PASSED)
+-----------------------------------------------------------------------------
+  Phase 1-2 (Dec 12)  1.0.1 good install; 1.0.2 forged manifest refused;
+                      1.0.3 server.c compile error rejected; 1.0.4 broken JAR
+                      rolled back; 1.0.5 power cut during health check ->
+                      confirmed at boot
+  Phase 3 (Dec 12)    1.1.0 Java OTA hooks (heartbeat, safe point, burst hold)
+  Phase 4 (Dec 12)    1.2.0 web page Check/Install + server.c routes
+  Phase 5 (Dec 16-18) 1.4.0 good Linux package; 1.4.1 bad Linux package
+                      rolled back; 1.5.0 Linux package REFUSED on stable until
+                      promoted, then installed; 1.6.0 Install now button
+  Progress bar        updater 2 (progress + exact messages); 1.7.0/1.7.1/1.7.3
+  (Dec 18)            page with bar; 1.7.5 page with locking dialog;
+                      1.7.6 bad package -> rolled back with correct red message;
+                      "cannot connect" message tested; repeat button press ignored
+  Stable promote      1.7.5 promoted, stable files accepted by the board
+  server.c fix        1.8.0: request headers read completely, header names
+  (Dec 18)            case-insensitive (split / lower-case requests now work)
+  Failed version numbers (never reuse): 1.0.3 1.0.4 1.4.1 1.7.6
+  Unused numbers (built, never uploaded): 1.7.2, 1.7.4
+=============================================================================

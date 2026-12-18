@@ -1,0 +1,434 @@
+=============================================================================
+  OTA RELEASE GUIDE - STEP BY STEP (FOR BEGINNERS)
+  Example: full release 1.9.0 with the Java program, web page and web server
+=============================================================================
+Written 2026-12-18. You need no OTA knowledge to follow this guide. Do the
+parts in order, and do not skip the checks marked  CHECK: .
+
+For the full technical details see OTA_HANDBOOK.txt (same folder).
+
+Contents
+  PART A  Words you need to know
+  PART B  The whole process in one picture
+  PART C  One-time preparation of your PC
+  PART D  Build release 1.9.0 (steps 1-3)
+  PART E  Test it on the pilot board (steps 4-5)
+  PART F  Release it to all field devices = stable (steps 6-7)
+  PART G  Switch a DEVICE between pilot and stable
+  PART H  "Moving a version back" from stable to pilot
+  PART I  When something goes wrong
+  PART J  Next release (1.9.1, 1.10.0 ...) - short checklist
+
+=============================================================================
+PART A  WORDS YOU NEED TO KNOW
+=============================================================================
+OTA (over the air)
+    The devices update themselves over the internet. You put new files on
+    the FTP server; every device downloads and installs them by itself.
+
+Device / board
+    A BeaglePlay with our GNSS program. The test board on your desk is
+    "the bench board", IP 192.168.10.100.
+
+The 3 parts of our program
+    jar     the Java program (GNSS_Rover_Base.jar) - GNSS logging, upload, ...
+    ui      the web page you open in the browser (index.html + ui folder)
+    server  the small web server written in C (server.c) that shows the page
+
+Release / package
+    One version of the program, packed into ONE file:
+        gnss_update_1.9.0.tar.gz
+    with 2 small helper files:
+        manifest.txt      "label": version, channel, size, checksum
+        manifest.txt.sig  the signature (proof that YOU made it)
+    These 3 files always travel together.
+
+Version number (1.9.0)
+    Devices install a version only if its number is HIGHER than what they
+    have. So every new release needs a new, higher number. A number is used
+    once, never again - also if the release failed.
+        1.8.0 -> 1.8.1 -> 1.9.0 -> 1.9.1 -> 1.10.0   (1.10.0 is higher than 1.9.0)
+
+Signing key  (keys\update_priv.pem)
+    A secret file on your PC. The release script uses it to sign every
+    release. Devices only install releases signed with it. Never share it,
+    never upload it, keep 2 backup copies.
+
+FTP server
+    122.15.209.75, port 50004, user OTAGNSS. You use FileZilla to put files
+    there. It has 3 folders under /gnss_update/:
+        pilot/     releases for TEST devices
+        stable/    releases for ALL normal (field) devices
+        reports/   every device writes a small report here after an update
+
+CHANNEL = pilot or stable
+    Every device has ONE setting called channel. It decides which FTP folder
+    the device reads:
+        channel=pilot   -> reads /gnss_update/pilot/   (test devices)
+        channel=stable  -> reads /gnss_update/stable/  (field devices)
+    The bench board is on pilot. Field devices must be on stable.
+    ("release" in normal speech = "stable" in this system.)
+
+Promote
+    Making the pilot release ready for stable, after it worked on the pilot
+    board. It is the same program; only the label (manifest) changes from
+    "pilot" to "stable". You do this with one command (step 6).
+
+Health check / rollback
+    After installing, the device watches itself for about 2 minutes 20
+    seconds. If something is wrong (program crashes, web page dead...) it
+    automatically puts the OLD version back = "rollback". You will see a red
+    message. Nothing is lost, the device keeps working with the old version.
+
+=============================================================================
+PART B  THE WHOLE PROCESS IN ONE PICTURE
+=============================================================================
+
+   YOUR PC                        FTP SERVER                DEVICES
+   -------                        ----------                -------
+   1 build Java (mvn)
+   2 check web page + server.c
+   3 make_release.sh build  --->  4 upload to pilot/  --->  5 bench board
+                                                              installs, you test
+                                     reports/  <---------     report "OK"
+   6 make_release.sh promote --->  7 upload to stable/ --->  all field devices
+                                                              install (within 6 h)
+                                     reports/  <---------     reports
+
+   Rule: ALWAYS pilot first. Never put anything in stable/ that did not
+   work on the pilot board.
+
+=============================================================================
+PART C  ONE-TIME PREPARATION OF YOUR PC  (already done on your PC)
+=============================================================================
+Programs needed (all are installed on your PC, checked 2026-12-18):
+    Maven 3.9.11 + Java (JDK 21; builds for Java 17, which the board has)
+    Git Bash          (Start menu > "Git Bash") - runs the release script
+    FileZilla         FTP upload
+    PuTTY / plink     only for part G (switching a device's channel)
+    A web browser
+
+Two kinds of command windows are used in this guide. Do not mix them up:
+    PowerShell  : Start menu > "PowerShell"    (used in step 1)
+    Git Bash    : Start menu > "Git Bash"      (used in steps 3 and 6)
+Commands below are shown in boxes like this:
+    >> command
+Type (or paste) only the text after ">> " and press Enter.
+Paste in Git Bash = right-click > Paste, or Shift+Insert.
+
+FileZilla site (create once): File > Site Manager > New site
+    Protocol: FTP     Host: 122.15.209.75     Port: 50004
+    Encryption: Only use plain FTP
+    Logon type: Ask for password     User: OTAGNSS
+    Transfer Settings tab: Passive
+Name the site "GNSS OTA".
+
+=============================================================================
+PART D  BUILD RELEASE 1.9.0
+=============================================================================
+-----------------------------------------------------------------------------
+STEP 1  Make sure the source files are final
+-----------------------------------------------------------------------------
+The release takes these files EXACTLY as they are on your PC right now:
+
+    jar    : D:\ClaudeWorkSpace\GNSS_Rover_Base\target\GNSS_Rover_Base.jar
+             (made from the Java code in src\ in step 2)
+    ui     : D:\ClaudeWorkSpace\GNSS_Rover_Base\gnss\index.html
+             D:\ClaudeWorkSpace\GNSS_Rover_Base\gnss\ui\   (whole folder)
+    server : D:\ClaudeWorkSpace\GNSS_Rover_Base\server.c
+
+  - Save all open files in your editor.
+  - Remove half-finished test changes.
+  - If you changed server.c, it is best to test it on the bench board with
+    deploy.bat first (a compile error stops the release on the device).
+
+-----------------------------------------------------------------------------
+STEP 2  Build the Java program  (PowerShell)
+-----------------------------------------------------------------------------
+Open PowerShell and type:
+
+    >> cd D:\ClaudeWorkSpace\GNSS_Rover_Base
+    >> mvn clean package
+
+It runs for some seconds up to a few minutes and prints many lines.
+
+  CHECK: near the end it says   BUILD SUCCESS
+         If it says BUILD FAILURE: stop. Read the [ERROR] lines, fix the
+         Java code, run "mvn clean package" again.
+
+  CHECK: the JAR has the time of NOW:
+    >> Get-Item target\GNSS_Rover_Base.jar | Select Name,Length,LastWriteTime
+
+  There is also "original-GNSS_Rover_Base.jar" in target\ - ignore it.
+  The release script automatically takes the right one.
+
+-----------------------------------------------------------------------------
+STEP 3  Make the signed release package  (Git Bash)
+-----------------------------------------------------------------------------
+Open Git Bash (Start menu > Git Bash) and go to the OTA folder.
+Note: Git Bash writes D:\ as /d/ and uses / instead of \ :
+
+    >> cd /d/ClaudeWorkSpace/GNSS_Rover_Base/Beagle_Configuration_Log/our_code/ota
+
+Build:
+
+    >> bash make_release.sh build 1.9.0 jar ui server
+
+What the words mean:
+    bash make_release.sh   run the release script
+    build                  make a new pilot release
+    1.9.0                  the new version number (must be new and higher)
+    jar ui server          which parts go into the release
+
+What the script does for you:
+    - copies the JAR, the web page and server.c into a package
+    - makes a list of checksums of all files
+    - writes manifest.txt and signs it with your secret key
+    - checks the signature again
+
+  CHECK: the output contains   Verified OK   and ends with the list of the
+         3 files ("Upload these 3 files to FTP <folder>/pilot/")
+  CHECK: this folder now exists with 3 files:
+         ...\ota\release\1.9.0\pilot\
+             gnss_update_1.9.0.tar.gz
+             manifest.txt
+             manifest.txt.sig
+  CHECK: look into the manifest:
+    >> cat release/1.9.0/pilot/manifest.txt
+         it must contain   version=1.9.0   and   channel=pilot
+
+  WARNING: the script does NOT stop you from using a number twice - it
+  silently overwrites release\<number>\. Before building, look into the
+  release\ folder: the new number must not exist there yet, and must be
+  higher than every folder name in it.
+
+=============================================================================
+PART E  TEST IT ON THE PILOT BOARD
+=============================================================================
+-----------------------------------------------------------------------------
+STEP 4  Upload to the pilot folder  (FileZilla)
+-----------------------------------------------------------------------------
+ 1. FileZilla > Site Manager > "GNSS OTA" > Connect, enter the FTP password.
+ 2. LEFT side (your PC): go to
+      D:\ClaudeWorkSpace\GNSS_Rover_Base\Beagle_Configuration_Log\our_code\ota\release\1.9.0\pilot
+ 3. RIGHT side (server): go to   /gnss_update/pilot
+ 4. Select the 3 files on the left, drag them to the right.
+    FileZilla asks "file exists" for manifest.txt / .sig -> choose
+    "Overwrite" (tick "Always use this action") -> OK.
+ 5. On the right, delete the OLD package (e.g. gnss_update_1.8.0.tar.gz):
+    right-click > Delete. Now the folder has exactly 3 files.
+ 6. CHECK: right-click manifest.txt (right side) > View/Edit
+           -> it must show version=1.9.0.  Close it without changing.
+
+Upload order does not matter much, but never leave the folder with only
+some of the 3 files for a long time.
+
+-----------------------------------------------------------------------------
+STEP 5  Install on the bench board and test
+-----------------------------------------------------------------------------
+ 1. Browser: http://192.168.10.100:8080  and log in.
+ 2. Press Ctrl+F5 (loads the newest page).
+ 3. Go to Settings > Software Update.
+ 4. Press "Check now" > OK.
+    A window (dialog) opens with a progress bar. For 1.9.0 it takes about
+    1-2 minutes, because the board downloads the JAR and compiles server.c.
+    CHECK: it ends in BLUE: "Version 1.9.0 is downloaded and checked.
+           Press Install now to install it."  Press OK.
+ 5. Press "Install now" > OK. The dialog shows the steps:
+      - waiting for a safe moment (max 2 min)
+      - installing (the Java program and the web server restart;
+        the dialog shows "Web server restarting - reconnecting..." - normal)
+      - health check (about 2 min 20 s)
+    CHECK: it ends in GREEN: "Version 1.9.0 installed and working". OK.
+ 6. Press Ctrl+F5 again (the new page).
+ 7. FileZilla: open /gnss_update/reports/ (press F5 to refresh). The newest
+    file (name ends with today's date and time) is the report.
+    CHECK: View it -> it contains   result=OK   and   version=1.9.0
+ 8. Test the program normally for some time (an hour, a day - your choice):
+    save settings, check data logging and upload, hotspot, burst mode...
+
+  If the dialog ends in RED: see PART I. Do NOT continue to step 6.
+
+=============================================================================
+PART F  RELEASE IT TO ALL FIELD DEVICES (STABLE)
+=============================================================================
+Only when step 5 is completely OK.
+
+-----------------------------------------------------------------------------
+STEP 6  Promote 1.9.0  (Git Bash)
+-----------------------------------------------------------------------------
+    >> cd /d/ClaudeWorkSpace/GNSS_Rover_Base/Beagle_Configuration_Log/our_code/ota
+    >> bash make_release.sh promote 1.9.0
+
+The script asks:  Did ALL pilot devices report result=OK for 1.9.0 ? (type YES)
+Type   YES   (capital letters) and press Enter. Anything else cancels.
+
+What it does: copies the SAME package to release\1.9.0\stable\ and writes
+a new signed manifest with channel=stable and pilot_passed=yes.
+
+  CHECK: release\1.9.0\stable\ has the 3 files
+  CHECK: >> cat release/1.9.0/stable/manifest.txt
+         shows version=1.9.0  channel=stable  pilot_passed=yes
+
+-----------------------------------------------------------------------------
+STEP 7  Upload to the stable folder  (FileZilla)
+-----------------------------------------------------------------------------
+ 1. LEFT: ...\ota\release\1.9.0\stable
+    RIGHT: /gnss_update/stable
+ 2. Drag the 3 files across, Overwrite.
+ 3. Delete the old package there (e.g. gnss_update_1.7.5.tar.gz).
+ 4. CHECK: View manifest.txt -> version=1.9.0 and channel=stable.
+
+From now on:
+  - every device with channel=stable installs 1.9.0 at its next check
+    (2 min after a boot, or every 6 hours, or when someone presses
+    Check now / Install now on its web page)
+  - each one writes a report into /gnss_update/reports/ - look at them
+    in the next days: all should say result=OK.
+
+Watch out: do not upload pilot files into stable/ or stable files into
+pilot/. A device refuses a manifest whose channel does not match its own
+channel (red message "The version list on the update server is invalid
+and was ignored").
+
+=============================================================================
+PART G  SWITCH A DEVICE BETWEEN PILOT AND STABLE
+=============================================================================
+The channel is a one-line text file on the device:
+    /etc/gnss-update/device.conf     content:  channel=pilot   or  channel=stable
+It is changed over SSH (a remote command line). There is no button for it
+on the web page on purpose - normal users must not change it.
+
+Which device should be on which channel?
+    pilot  : the bench board (and maybe 1-2 devices you can reach easily)
+    stable : every device in the field
+
+-----------------------------------------------------------------------------
+G1  See the current channel  (PowerShell on the PC)
+-----------------------------------------------------------------------------
+Replace 192.168.10.100 by the device's IP if it is another device.
+The first time PuTTY may ask to trust the device key - answer y.
+
+    >> plink -pw beagle debian@192.168.10.100 "echo beagle | sudo -S -p '' cat /etc/gnss-update/device.conf"
+
+(The file can only be read as administrator, so the command contains
+"sudo" plus the device login password "beagle". If the device has another
+password, change beagle in the command - both times.)
+
+It prints  channel=pilot  or  channel=stable.
+
+-----------------------------------------------------------------------------
+G2  Switch PILOT -> STABLE  (e.g. a device goes to the field)
+-----------------------------------------------------------------------------
+    >> plink -pw beagle debian@192.168.10.100 "echo beagle | sudo -S -p '' sh -c 'echo channel=stable > /etc/gnss-update/device.conf'"
+
+  CHECK: run the G1 command again -> it prints   channel=stable
+  CHECK on the web page: Settings > Software Update > Check now.
+         It reads the stable folder now. Typical results:
+           "Up to date"                     - stable has the same or an
+                                               OLDER version (devices never
+                                               go back to an older version)
+           "Version X is downloaded..."     - stable has a newer version
+
+-----------------------------------------------------------------------------
+G3  Switch STABLE -> PILOT  (e.g. a device becomes a test device)
+-----------------------------------------------------------------------------
+    >> plink -pw beagle debian@192.168.10.100 "echo beagle | sudo -S -p '' sh -c 'echo channel=pilot > /etc/gnss-update/device.conf'"
+
+  CHECK: run the G1 command again -> it prints   channel=pilot
+  From now on the device installs the test releases from pilot/.
+  Only do this for devices where a failed test update would not hurt.
+
+-----------------------------------------------------------------------------
+G4  Test the stable files on the bench board, then go back to pilot
+-----------------------------------------------------------------------------
+(This is what was done for 1.7.5 on 2026-12-18.)
+    1. G2  (switch to stable)
+    2. web page: Ctrl+F5, Check now -> read the result
+    3. G3  (switch back to pilot)  <- do not forget!
+
+Good to know
+  - Switching does not install or remove anything by itself. It only
+    changes which folder is read at the next check.
+  - A device NEVER goes down to a lower version when you switch. Example:
+    bench board has 1.9.0 (from pilot); stable has 1.7.5. Switch to stable
+    -> "Up to date"; it keeps 1.9.0 until stable gets something higher.
+  - New devices get channel=pilot when the updater is installed
+    (install_ota.sh). Set field devices to stable right after (G2).
+  - If the file is missing or empty the device uses stable.
+
+=============================================================================
+PART H  "MOVING A VERSION BACK" FROM STABLE TO PILOT
+=============================================================================
+There is no "un-promote". Devices that installed a version keep it - OTA
+only goes UP. If you find a problem in a version that is already on stable:
+
+  1. Fix the problem in the code.
+  2. Build a HIGHER version:  bash make_release.sh build 1.9.1 jar ui server
+     (only the parts that changed are enough; see OTA_HANDBOOK.txt)
+  3. Pilot test it (steps 4-5), promote it (6), upload to stable (7).
+     All field devices then install 1.9.1 = the fix.
+
+Want to go back to the OLD program behaviour? Same way: take the old source
+files, build them as a NEW higher number (e.g. 1.9.1 containing the old
+code). The number must still go up.
+
+Want to STOP a bad version before field devices take it? Put the previous
+good stable files back into /gnss_update/stable/ right away (from
+release\<old version>\stable\). Devices that did not install it yet will
+then see "Up to date". Devices that already installed it keep it until you
+publish a higher fixed version.
+
+=============================================================================
+PART I  WHEN SOMETHING GOES WRONG
+=============================================================================
+Red message                                   What to do
+"Cannot connect to the update server"         Internet of the device or the
+                                               FTP server is down. Retry later.
+"...refused the login"                        FTP user/password wrong on the
+                                               device (OTA_HANDBOOK.txt ch. 7C).
+"No update was found ... (file missing)"      manifest.txt not in the folder of
+                                               the device's channel. Upload it.
+"version list ... is invalid and was ignored" Wrong file in the folder (pilot
+                                               file in stable or the other way,
+                                               or a changed manifest). Upload the
+                                               3 correct files again.
+"rejected before installing: ..."             The board found a problem before
+                                               installing (e.g. server.c does not
+                                               compile). Nothing changed. Fix it,
+                                               build a higher version.
+"failed (health check failed: ...)",          Installed, did not work, old
+ "... was restored"                            version is back. Fix, build a
+                                               higher version.
+"failed before on this device and is skipped" This version number failed once on
+                                               this device. Build a higher one.
+"not installed between 15:40 and 16:20"        Daily restart time. Try after 16:20.
+No dialog / old-looking page                   Press Ctrl+F5.
+mvn: BUILD FAILURE                            Java code error - fix, build again.
+make_release.sh: "no such file"                You are not in the ota folder
+                                               (cd command of step 3), or the
+                                               JAR was not built (step 2).
+
+A version number that failed is "burned" - always continue with the next
+number (1.9.0 failed -> 1.9.1). After a failed test, make sure pilot/
+contains a GOOD version again.
+
+To see the device's own log (PowerShell):
+    >> plink -pw beagle debian@192.168.10.100 "echo beagle | sudo -S -p '' /opt/gnss-update/gnss-updater status"
+
+=============================================================================
+PART J  NEXT RELEASE - SHORT CHECKLIST
+=============================================================================
+  [ ] New number, higher than every number used (last: see release\ folder)
+  [ ] Java changed?   -> PowerShell: mvn clean package -> BUILD SUCCESS
+  [ ] Git Bash: cd .../ota ;  bash make_release.sh build X.Y.Z <parts>
+        parts = any of: jar ui server   (only changed ones, or all three)
+  [ ] "Verified OK", manifest shows version + channel=pilot
+  [ ] FileZilla: 3 files -> /gnss_update/pilot/, delete old .tar.gz, View manifest
+  [ ] Bench board: Ctrl+F5, Check now (blue), Install now (green), Ctrl+F5
+  [ ] reports/: result=OK ; test the program
+  [ ] Git Bash: bash make_release.sh promote X.Y.Z   (type YES)
+  [ ] FileZilla: 3 files from release\X.Y.Z\stable -> /gnss_update/stable/,
+      delete old .tar.gz, View manifest (channel=stable)
+  [ ] Watch reports/ in the next days
+=============================================================================

@@ -1,0 +1,29 @@
+TEST  -  1.8.0  server.c request-reading fix (pilot, bench board)
+===============================================================
+What changed in server.c (web server, port 8080):
+  - reads until the complete header block has arrived (a request split into
+    several network pieces used to get NO answer)
+  - header names case-insensitive, any spaces after ':'
+    ("content-length: 12" used to give 400 "Unknown update action")
+  - Authorization (admin page) looked up the same way
+  - incomplete POST headers now get "400 Incomplete request" instead of silence
+  Tested on the PC: 8 cases (split headers, split body, lower-case, no space,
+  wrong action) - new server all correct; old server failed 3 of them.
+  Compiled on the board (gcc) without warnings in the new code.
+Backup of the old file: ota\backup_before_progress_20261218\server.c.before_request_fix
+
+STEPS
+  1. FileZilla: upload the 3 files of  release\1.8.0\pilot\  to /gnss_update/pilot/.
+  2. Browser (Ctrl+F5): Settings > Software Update > Install now > OK.
+     The dialog shows:
+       step 3 "Checking the downloaded package ... compiling the web server" (~45 s)
+       step 5 "Restarting the program / web server" -> the page briefly shows
+              "Web server restarting - reconnecting..."
+       step 6 check (~2 min 20 s)
+     -> GREEN "Version 1.8.0 installed and working (took ...)".
+  3. Use the page normally (save a setting, Check now) - everything as before.
+  4. Tell Claude: Claude repeats the split/lower-case request test against the
+     board itself.
+
+If the board's compiler rejected server.c, the RED message says so, nothing
+is changed and 1.8.0 is not tried again.

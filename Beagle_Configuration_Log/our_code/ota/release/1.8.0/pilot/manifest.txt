@@ -1,0 +1,9 @@
+version=1.8.0
+channel=pilot
+package=gnss_update_1.8.0.tar.gz
+sha256=446f23178e535dbc7b59233e8310e83db61c50b29a330b7aab1e4f8de938cf0f
+size=17862
+has_linux=no
+pilot_passed=no
+min_updater=1
+created=2026-12-18 11:59:14

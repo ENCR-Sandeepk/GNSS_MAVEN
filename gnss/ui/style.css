@@ -608,3 +608,85 @@ select:focus {
         transform: translateY(0);
     }
 }
+
+/* ---- Software Update: progress bar + result box ---- */
+.ota-progress {
+    border: 1px solid #d6dbf5;
+    border-radius: 8px;
+    padding: 12px;
+    margin-bottom: 14px;
+    background: #fafbff;
+    font-size: 13px;
+    color: #3a4653;
+}
+.ota-progress-head {
+    display: flex;
+    justify-content: space-between;
+    font-weight: 600;
+    margin-bottom: 8px;
+}
+.ota-bar {
+    height: 14px;
+    background: #e4e7f2;
+    border-radius: 7px;
+    overflow: hidden;
+}
+.ota-bar-fill {
+    height: 100%;
+    width: 0%;
+    background: linear-gradient(90deg, #667eea, #764ba2);
+    border-radius: 7px;
+    transition: width 0.9s linear;
+}
+.ota-progress.rollback .ota-bar-fill {
+    background: linear-gradient(90deg, #f0a500, #e07b00);
+}
+.ota-progress.rollback {
+    border-color: #f3c97a;
+    background: #fff9ec;
+}
+.ota-prog-step { margin-top: 8px; font-weight: 600; }
+.ota-prog-detail { margin-top: 3px; color: #5b6675; }
+.ota-prog-time { margin-top: 3px; color: #5b6675; }
+.ota-prog-warn { color: #b45f00; }
+.ota-result {
+    border-radius: 6px;
+    padding: 10px 12px;
+    margin-bottom: 14px;
+    font-size: 13px;
+    line-height: 1.5;
+    border-left: 4px solid;
+}
+.ota-result.ok    { background: #e9f7ef; border-color: #2e8b57; color: #1d5c3a; }
+.ota-result.info  { background: #eef4ff; border-color: #3d7bd9; color: #23477d; }
+.ota-result.error { background: #fdecec; border-color: #d64545; color: #7d1f1f; }
+.section-save-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+    transform: none;
+}
+
+/* ---- Software Update dialog (blocks the page while an update runs) ---- */
+.ota-modal-box {
+    width: 460px;
+    max-width: 92%;
+}
+.ota-modal-body {
+    padding: 18px 18px 8px;
+    text-align: left;
+}
+.ota-modal-body .ota-progress {
+    margin-bottom: 12px;
+}
+.ota-modal-body .ota-result {
+    margin-bottom: 12px;
+}
+.ota-modal-note {
+    font-size: 12px;
+    color: #6b7380;
+    line-height: 1.5;
+    margin-bottom: 8px;
+}
+body.ota-modal-open {
+    overflow: hidden;          /* page behind the dialog does not scroll */
+}

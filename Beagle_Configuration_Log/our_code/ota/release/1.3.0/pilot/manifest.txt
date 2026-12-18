@@ -1,0 +1,9 @@
+version=1.3.0
+channel=pilot
+package=gnss_update_1.3.0.tar.gz
+sha256=c2e8a03ec2d095c31a77cc9a46103112b76d3d33d9d76fc39333b0c56c5e544f
+size=26006
+has_linux=no
+pilot_passed=no
+min_updater=1
+created=2026-12-16 09:41:50

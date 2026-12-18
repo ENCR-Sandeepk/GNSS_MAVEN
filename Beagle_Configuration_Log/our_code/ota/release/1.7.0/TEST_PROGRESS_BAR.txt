@@ -1,0 +1,33 @@
+TEST  -  Software Update PROGRESS BAR  (packages 1.7.0 and 1.7.1, UI only)
+=========================================================================
+Board 192.168.10.100: new updater (version 2, progress + messages) installed
+2026-12-18 by Claude; old updater kept as /opt/gnss-update/gnss-updater.v1_bak_20261218.
+Installed program version: 1.6.0, channel pilot.
+
+STEP 1 - install the new web page (1.7.0)
+  FileZilla: upload the 3 files of  release\1.7.0\pilot\  to  /gnss_update/pilot/
+             (overwrite). View manifest.txt -> version=1.7.0.
+  Browser:   http://192.168.10.100:8080 > Settings > Software Update > Install now > OK.
+             (This page is still the OLD one - no bar yet. Wait ~5 min.)
+  Then reload the page (Ctrl+F5). You now see the new page:
+     a GREEN box "Version 1.7.0 installed and working (took ...)".
+
+STEP 2 - watch the progress bar (1.7.1)
+  FileZilla: upload the 3 files of  release\1.7.1\pilot\  to  /gnss_update/pilot/.
+  Browser:   press Check now -> bar "Checking for a new version", steps 1-3,
+             download KB, time remaining -> BLUE box "Version 1.7.1 is downloaded
+             and checked. Press Install now".
+             Press Install now -> bar with Step 1..6, countdowns:
+               step 4 waiting (max 2 min), step 6 checking (~2 min 20 s)
+             -> GREEN box "Version 1.7.1 installed and working (took ...)".
+  Check: both buttons are grey (locked) while the bar runs.
+
+STEP 3 - error message (Claude can run this from the PC if you prefer)
+  Not needed by you. Claude tests "cannot connect", forged manifest and
+  rollback messages on the bench board with test settings and restores them.
+
+Expected result after STEP 2:
+  sudo /opt/gnss-update/gnss-updater status  ->  installed_version=1.7.1  updater=2
+
+Undo (old updater back):
+  sudo cp -a /opt/gnss-update/gnss-updater.v1_bak_20261218 /opt/gnss-update/gnss-updater

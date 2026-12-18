@@ -574,7 +574,47 @@
                     </div>
 
                     <button type="button" class="section-save-btn" onclick="saveWifiInternet()">Save Wi-Fi Network</button>
-                    <button type="button" class="section-save-btn" style="background:#8a94a6;margin-left:8px;" onclick="turnOffWifiInternet()">Turn Off</button>
+                    <button type="button" class="section-save-btn" style="background:#8a94a6;" onclick="turnOffWifiInternet()">Turn Off</button>
+                </div>
+
+                <!-- Software Update (OTA) Section -->
+                <div class="settings-section">
+                    <div class="section-title">Software Update</div>
+
+                    <div style="background:#eef0ff;border-left:4px solid #667eea;padding:10px 12px;border-radius:6px;font-size:13px;color:#3a4653;line-height:1.7;margin-bottom:14px;">
+                        Installed version: <b id="otaVersion">&ndash;</b><br>
+                        Status: <b id="otaState">&ndash;</b><br>
+                        Last check: <span id="otaLastCheck">&ndash;</span><br>
+                        Last result: <span id="otaLastResult">&ndash;</span>
+                    </div>
+
+                    <!-- shown while a check / install / rollback runs (filled by app.js).
+                         Runs started from this page show it in the dialog #otaModal;
+                         automatic runs (can wait up to 3 h) show it here, page stays usable. -->
+                    <div id="otaInlineSlot">
+                    <div id="otaProgress" class="ota-progress" style="display:none;">
+                        <div class="ota-progress-head">
+                            <span id="otaProgTitle">&ndash;</span>
+                            <span id="otaProgPct">0 %</span>
+                        </div>
+                        <div class="ota-bar"><div id="otaBarFill" class="ota-bar-fill"></div></div>
+                        <div id="otaProgStep" class="ota-prog-step"></div>
+                        <div id="otaProgDetail" class="ota-prog-detail"></div>
+                        <div id="otaProgTime" class="ota-prog-time"></div>
+                    </div>
+                    </div>
+
+                    <!-- result of the last check / install (green / blue / red) -->
+                    <div id="otaResult" class="ota-result" style="display:none;"></div>
+
+                    <div style="background:#fff6da;border-left:4px solid #e0a800;padding:9px 12px;border-radius:6px;font-size:12.5px;color:#5a4a00;line-height:1.5;margin-bottom:14px;">
+                        The device checks for updates automatically (every 6 hours, and at every wake-up in burst mode).
+                        <b>Install now</b> waits for a safe moment (max 2 min), installs, checks that everything works
+                        and automatically goes back to the old version if anything fails. Data logging stops for about 1-3 minutes.
+                    </div>
+
+                    <button type="button" id="otaCheckBtn" class="section-save-btn" onclick="otaRequest('check')">Check now</button>
+                    <button type="button" id="otaInstallBtn" class="section-save-btn" style="background:#2e8b57;" onclick="otaRequest('install')">Install now</button>
                 </div>
 
             </div>
@@ -613,6 +653,26 @@
                 </div>
                 <div class="alert-footer">
                     <button onclick="closeCustomAlert()">OK</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- ===== Software Update dialog: covers the page while a check / install runs ===== -->
+        <div id="otaModal" class="alert-overlay" role="dialog" aria-modal="true" aria-labelledby="otaModalTitle">
+            <div class="alert-box ota-modal-box">
+                <div class="alert-header">
+                    <span id="otaModalTitle">Software Update</span>
+                </div>
+                <div class="ota-modal-body">
+                    <div id="otaModalSlot"></div>   <!-- app.js moves the progress box in here -->
+                    <div id="otaModalResult" class="ota-result" style="display:none;"></div>
+                    <div id="otaModalNote" class="ota-modal-note">
+                        Please wait. The rest of the page is locked until the update has finished.
+                        If this page is closed, the update still continues on the device.
+                    </div>
+                </div>
+                <div id="otaModalFooter" class="alert-footer" style="display:none;">
+                    <button type="button" id="otaModalOk" onclick="otaCloseModal()">OK</button>
                 </div>
             </div>
         </div>

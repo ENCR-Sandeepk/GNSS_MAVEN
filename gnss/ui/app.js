@@ -1391,3 +1391,328 @@ function turnOffWifiInternet() {
 }
 
 window.addEventListener('load', loadWifiInternet);
+
+// ---- Software Update (OTA) ----
+// The updater writes /run/gnss-update/status (via GET /update_status):
+//   state, versions, now (board clock), result_level/result_msg/result_time,
+//   and while a run is active: run, step, steps, step_name, detail, detail_pct,
+//   pct_from/pct_to, step_start, step_est/step_max, future_est/future_max.
+// The bar and the time remaining move every second between two polls.
+const OTA_STATE_TEXT = {
+    IDLE: 'Up to date / idle',
+    CHECKING: 'Checking for update...',
+    STAGED: 'New version downloaded, waiting to install',
+    WAITING: 'Waiting for a safe moment to install...',
+    INSTALLING: 'Installing...',
+    CONFIRMING: 'Installed, checking that everything works...',
+    REQUESTED: 'Request sent, starting...'
+};
+const OTA_BUSY = ['CHECKING', 'WAITING', 'INSTALLING', 'CONFIRMING', 'REQUESTED'];
+const OTA_LOST_SEC = 300;          // no answer this long while busy -> ask to reload
+let otaTimer = null;               // next poll
+let otaTick = null;                // 1 s redraw of bar + countdown
+let otaSnap = null;                // {o: parsed status, at: Date.now() when received}
+let otaBusy = false;
+let otaReqAt = 0;                  // when a button was pressed (ms)
+let otaFailSince = 0;              // first failed poll while busy (ms), 0 = connected
+let otaOffset = null;              // PC clock - board clock (s); smallest value seen = best estimate
+let otaLastKey = '', otaLastPct = 0;   // the bar never moves back within one step
+let otaModalOpen = false;          // dialog shown (page behind it is locked)
+let otaModalDone = false;          // dialog shows the final result + OK button
+let otaModalSince = 0;             // board time (s) when this page sent its request
+
+function otaParse(t) {             // first key wins (server puts state=REQUESTED first)
+    const o = {};
+    (t || '').split('\n').forEach(l => {
+        const i = l.indexOf('=');
+        if (i > 0) {
+            const k = l.slice(0, i).trim();
+            if (!(k in o))
+                o[k] = l.slice(i + 1).trim();
+        }
+    });
+    return o;
+}
+
+function otaFmt(sec) {
+    sec = Math.max(0, Math.round(sec));
+    const m = Math.floor(sec / 60), s = sec % 60;
+    return m ? m + ' min ' + (s < 10 ? '0' : '') + s + ' s' : s + ' s';
+}
+
+function otaNum(v, d) {
+    const n = parseFloat(v);
+    return isNaN(n) ? d : n;
+}
+
+function otaSet(id, v) {
+    const el = document.getElementById(id);
+    if (el)
+        el.textContent = v || '–';     // textContent: no HTML injection
+}
+
+function otaButtons(disabled) {
+    ['otaCheckBtn', 'otaInstallBtn'].forEach(id => {
+        const b = document.getElementById(id);
+        if (b)
+            b.disabled = disabled;
+    });
+}
+
+function otaFillResult(box, level, msg, epoch) {
+    const lvl = ['ok', 'info', 'error'].includes(level) ? level : 'info';
+    const when = epoch ? new Date(epoch * 1000).toLocaleString() : '';
+    box.className = 'ota-result ' + lvl;
+    box.textContent = (lvl === 'ok' ? '✔ ' : lvl === 'error' ? '✖ ' : 'ℹ ') + msg + (when ? '  (' + when + ')' : '');
+    box.style.display = 'block';
+}
+
+function otaShowResult(o) {
+    const box = document.getElementById('otaResult');
+    if (!box)
+        return;
+    const msg = o ? o.result_msg : '';
+    if (!msg || otaBusy) {
+        box.style.display = 'none';
+        return;
+    }
+    otaFillResult(box, o.result_level, msg, otaNum(o.result_time, 0));
+}
+
+// ---- dialog: runs started from a page (and any rollback) lock the page ----
+// Automatic runs can wait up to 3 h for a safe moment, so they stay inline.
+function otaWantModal(o) {
+    if (otaReqAt)
+        return true;
+    return !!(o && o.run && (o.run_auto !== '1' || o.run === 'rollback'));
+}
+
+function otaOpenModal() {
+    if (otaModalOpen && !otaModalDone)
+        return;
+    otaModalOpen = true;
+    otaModalDone = false;
+    document.getElementById('otaModalSlot').appendChild(document.getElementById('otaProgress'));
+    document.getElementById('otaModalResult').style.display = 'none';
+    document.getElementById('otaModalFooter').style.display = 'none';
+    document.getElementById('otaModalNote').style.display = 'block';
+    document.getElementById('otaModal').style.display = 'flex';
+    document.body.classList.add('ota-modal-open');
+}
+
+function otaFinishModal(level, msg, epoch) {     // run ended: show result + OK in the dialog
+    if (!otaModalOpen || otaModalDone)
+        return;
+    otaModalDone = true;
+    document.getElementById('otaProgress').style.display = 'none';
+    document.getElementById('otaModalNote').style.display = 'none';
+    otaFillResult(document.getElementById('otaModalResult'), level,
+            msg || 'Finished. See "Last result" on the page.', epoch);
+    document.getElementById('otaModalFooter').style.display = 'block';
+    document.getElementById('otaModalOk').focus();
+}
+
+function otaCloseModal() {
+    if (!otaModalOpen)
+        return;
+    otaModalOpen = false;
+    otaModalDone = false;
+    otaModalSince = 0;
+    document.getElementById('otaInlineSlot').appendChild(document.getElementById('otaProgress'));
+    document.getElementById('otaModal').style.display = 'none';
+    document.body.classList.remove('ota-modal-open');
+    otaDraw();     // an automatic run may still be going: show it inline
+}
+
+document.addEventListener('keydown', e => {      // Esc closes only a finished dialog
+    if (e.key === 'Escape' && otaModalOpen && otaModalDone)
+        otaCloseModal();
+});
+
+// draw the progress box from the last snapshot, extrapolated to "now"
+function otaDraw() {
+    const box = document.getElementById('otaProgress');
+    if (!box)
+        return;
+    if (!otaBusy) {
+        box.style.display = 'none';
+        return;
+    }
+    box.style.display = 'block';
+    const o = otaSnap ? otaSnap.o : {};
+    const lost = otaFailSince ? (Date.now() - otaFailSince) / 1000 : 0;
+
+    if (!o.run) {        // request sent, updater not started yet
+        box.classList.remove('rollback');
+        otaSet('otaProgTitle', 'Starting...');
+        otaSet('otaProgPct', '0 %');
+        document.getElementById('otaBarFill').style.width = '0%';
+        otaSet('otaProgStep', 'Request sent to the device');
+        otaSet('otaProgDetail', lost ? 'Web server not answering - reconnecting...' : 'Waiting for the updater to start');
+        otaSet('otaProgTime', '');
+        return;
+    }
+
+    // "now" in the status is when the board WROTE it (can be seconds old), so use
+    // the PC clock corrected by the board/PC clock difference instead
+    const boardNow = Date.now() / 1000 - (otaOffset === null ? 0 : otaOffset);
+    const elapsed = Math.max(0, boardNow - otaNum(o.step_start, boardNow));
+    const est = otaNum(o.step_est, 0), max = Math.max(otaNum(o.step_max, est), est);
+    const pf = otaNum(o.pct_from, 0), pt = otaNum(o.pct_to, 100);
+    let frac;
+    if (o.detail_pct !== undefined && o.detail_pct !== '')
+        frac = otaNum(o.detail_pct, 0) / 100;
+    else
+        frac = est > 0 ? Math.min(0.99, elapsed / est) : 0;
+    let pct = Math.min(100, Math.max(0, Math.floor(pf + (pt - pf) * frac)));
+    const key = o.run + ':' + o.run_start + ':' + o.step;
+    if (key === otaLastKey)
+        pct = Math.max(pct, otaLastPct);
+    otaLastKey = key;
+    otaLastPct = pct;
+
+    const title = o.run === 'check' ? 'Checking for a new version'
+            : o.run === 'rollback' ? 'Problem found - restoring the previous version'
+            : (o.run_auto === '1' ? 'Automatic update running' : 'Installing update');
+    box.classList.toggle('rollback', o.run === 'rollback');
+    otaSet('otaProgTitle', title);
+    otaSet('otaProgPct', pct + ' %');
+    document.getElementById('otaBarFill').style.width = pct + '%';
+    otaSet('otaProgStep', 'Step ' + o.step + ' of ' + o.steps + ': ' + (o.step_name || ''));
+
+    const det = document.getElementById('otaProgDetail');
+    if (lost >= OTA_LOST_SEC) {
+        det.textContent = 'Lost contact with the device for ' + otaFmt(lost) + '. Please reload the page.';
+        det.classList.add('ota-prog-warn');
+        if (otaModalOpen)       // never trap the user behind the dialog
+            document.getElementById('otaModalFooter').style.display = 'block';
+    } else if (lost > 0) {
+        det.textContent = 'Web server restarting - reconnecting... (the update continues on the device)';
+        det.classList.add('ota-prog-warn');
+    } else {
+        det.textContent = o.detail || '';
+        det.classList.remove('ota-prog-warn');
+    }
+
+    const fe = otaNum(o.future_est, 0), fm = otaNum(o.future_max, fe);
+    let txt;
+    if (elapsed <= est + 3) {
+        const rem = Math.max(0, est - elapsed) + fe;
+        const remMax = Math.max(0, max - elapsed) + fm;
+        txt = 'Time remaining: about ' + otaFmt(rem) + (remMax > rem + 5 ? '  (at most ' + otaFmt(remMax) + ')' : '');
+    } else {
+        txt = 'Taking longer than usual - at most ' + otaFmt(Math.max(0, max - elapsed) + fm) + ' more';
+    }
+    otaSet('otaProgTime', txt);
+}
+
+function otaSchedule(ms) {
+    clearTimeout(otaTimer);
+    otaTimer = setTimeout(loadOtaStatus, ms);
+}
+
+function loadOtaStatus() {
+    fetch('/update_status', {cache: 'no-store'})
+            .then(r => (r.ok ? r.text() : ''))
+            .then(t => {
+                otaFailSince = 0;
+                if (!t) {
+                    otaSet('otaState', 'Updater not installed');
+                    otaBusy = false;
+                    otaReqAt = 0;
+                    otaButtons(false);
+                    otaDraw();
+                    otaFinishModal('error', 'The software updater is not installed on this device.', 0);
+                    return;
+                }
+                const o = otaParse(t);
+                if (o.now) {
+                    const off = Date.now() / 1000 - otaNum(o.now, 0);
+                    if (otaOffset === null || off < otaOffset)
+                        otaOffset = off;
+                }
+                const st = o.state || '';
+                const word = st.split(' ')[0];
+                otaSet('otaVersion', o.installed_version);
+                otaSet('otaState', (OTA_STATE_TEXT[word] || st) + (st.indexOf(' ') > 0 ? ' (' + st.split(' ')[1] + ')' : ''));
+                otaSet('otaLastCheck', o.last_check);
+                otaSet('otaLastResult', o.last_result);
+                // a button press is "busy" for a few seconds even before the device answers
+                const justSent = otaReqAt && (Date.now() - otaReqAt < 4000);
+                otaBusy = !!o.run || OTA_BUSY.includes(word) || justSent;
+                otaSnap = {o: o, at: Date.now()};
+                if (otaBusy && otaWantModal(o))
+                    otaOpenModal();
+                if (!otaBusy) {
+                    otaReqAt = 0;
+                    if (otaModalOpen && !otaModalDone) {
+                        const rt = otaNum(o.result_time, 0);
+                        if (otaModalSince && rt && rt < otaModalSince - 5)
+                            otaFinishModal('error', 'The device did not report a result for this request. Please try again.', 0);
+                        else
+                            otaFinishModal(o.result_level, o.result_msg, rt);
+                    }
+                }
+                otaButtons(otaBusy);
+                otaShowResult(o);
+                otaDraw();
+                clearInterval(otaTick);
+                if (otaBusy)
+                    otaTick = setInterval(otaDraw, 1000);
+                otaSchedule(otaBusy ? 2000 : 60000);
+            })
+            .catch(() => {
+                // the UI server restarts during an update that changes it
+                if (otaBusy && !otaFailSince)
+                    otaFailSince = Date.now();
+                otaDraw();
+                otaSchedule(otaBusy ? 3000 : 15000);
+            });
+}
+
+function otaRequest(action) {
+    if (otaBusy)
+        return;
+    const msg = action === 'install'
+            ? 'Check for a new version and install it now?\n\nData logging stops for about 1-3 minutes. '
+            + 'If anything fails, the old version is restored automatically.'
+            : 'Check the update server for a new version now?';
+    if (!confirm(msg))
+        return;
+    // open the dialog at once: it locks the page and shows "Starting..."
+    otaReqAt = Date.now();
+    otaModalSince = otaReqAt / 1000 - (otaOffset === null ? 0 : otaOffset);   // board clock
+    otaBusy = true;
+    otaSnap = null;
+    otaButtons(true);
+    otaShowResult(null);
+    otaOpenModal();
+    otaDraw();
+    clearInterval(otaTick);
+    otaTick = setInterval(otaDraw, 1000);
+    fetch('/update_request', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+        body: encodeData('action', action)
+    })
+            .then(res => res.text().then(t => {
+                    if (!res.ok)
+                        throw new Error(t);
+                    return t;
+                }))
+            .then(() => {
+                otaReqAt = Date.now();
+                otaSchedule(1000);
+            })
+            .catch(err => {
+                otaReqAt = 0;
+                otaBusy = false;
+                otaButtons(false);
+                clearInterval(otaTick);
+                otaFinishModal('error', 'Could not send the request to the device (' + err.message
+                        + '). Nothing was changed. Please try again.', 0);
+                otaSchedule(2000);
+            });
+}
+
+window.addEventListener('load', loadOtaStatus);

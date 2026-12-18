@@ -4,6 +4,7 @@ com\encr\gnss_rover_base\base\GNSSAutoECEFCollector.class
 com\encr\gnss_rover_base\tool\FileManager.class
 com\encr\gnss_rover_base\tool\Variable.class
 com\encr\gnss_rover_base\controller\TcpClientService.class
+com\encr\gnss_rover_base\tool\OtaHooks.class
 com\encr\gnss_rover_base\base\BaseAveragerECEF.class
 com\encr\gnss_rover_base\MainController.class
 com\encr\gnss_rover_base\tool\BeagleControllerConnectionChecker.class

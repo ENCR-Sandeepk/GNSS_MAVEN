@@ -1,0 +1,167 @@
+GNSS Rover/Base OTA  -  BACKUP UPDATE SERVER (FREE)  -  PLAN
+=============================================================
+Written 2026-12-17.  Status: PLAN ONLY - nothing changed yet. Needs your OK.
+Related: OTA_UPDATE_PLAN.txt,
+         Beagle_Configuration_Log\our_code\ota\OTA_UPDATE_GUIDE.txt
+
+1. GOAL
+-------
+  When the update FTP server (122.15.209.75:50004) is down, devices still
+  get updates, from a FREE backup server. No second server to buy or run.
+
+  Everything that already works stays the same: signed manifest, sha256
+  check, pre-check, backup, health check, automatic rollback, pilot ->
+  stable rule, bad_versions, UI Check now / Install now.
+  Only the "where do I download from" part of the updater changes.
+
+2. CHOICE: PRIVATE GITHUB REPOSITORY (download only)
+----------------------------------------------------
+  - Free, no credit card, very reliable, HTTPS (port 443, works on mobile
+    networks).
+  - Private: nobody outside sees the packages.
+  - Devices get a READ-ONLY token for this one repository.
+  - Our packages are small (JAR ~0.7 MB, 1.6.0 UI package 26 KB), far
+    below GitHub's 100 MB per-file limit.
+  - Board check (2026-12-17): curl 7.88.1 on the board supports HTTPS and
+    reading a header from a file (token never on the command line). No
+    new software needed on the board.
+
+  Why it is safe even if a token is copied from a board:
+    the token can only DOWNLOAD. Every package must be signed with your
+    private key (keys\update_priv.pem, which never leaves your PC), so
+    nobody can make a device install anything. The worst case is that
+    someone can read the packages; then you change the token (section 7).
+
+  Later the same code can use another backup (any HTTPS address, e.g.
+  Backblaze B2 / Cloudflare R2 / own web server) by changing one setting.
+
+3. HOW A DEVICE WILL CHECK
+--------------------------
+  a. Try the main FTP server (quick test, max ~30 s).
+  b. FTP works  -> everything as today (manifest, signature, package).
+     FTP fails  -> log "main FTP not reachable - using backup (github)"
+                   and download the SAME files from the backup.
+  c. One check uses ONE server for all files (manifest + signature +
+     package come from the same place; never mixed).
+  d. If the main server answers but its manifest signature is invalid or
+     the download breaks, the backup is tried too.
+  e. Then the normal rules: signature valid? version higher than
+     installed? not in bad_versions? pilot rule? -> install as today.
+
+  A backup that is older than FTP (you forgot to upload) is harmless:
+  devices only install a HIGHER version, so it just means "no update".
+
+4. HEALTH CHECK AFTER INSTALL (important change)
+-----------------------------------------------
+  Today the health check fails (and rolls back!) if the update FTP server
+  is not reachable. With FTP down, every install from the backup would be
+  rolled back. New rule: health is OK if the main server OR the backup
+  answers. (The check still catches an update that breaks the network.)
+
+5. REPORTS WHEN FTP IS DOWN
+---------------------------
+  The backup is download-only, so reports cannot go there.
+  - If the report upload fails, the report is saved in
+    /var/lib/gnss-update/report_queue/  (keeps the newest 50).
+  - At every later check, when the FTP server answers again, queued
+    reports are uploaded first (same file names, so the times are the
+    real event times).
+
+6. YOUR WORK FOR EACH RELEASE
+-----------------------------
+  Building is unchanged (bash make_release.sh build / promote).
+  Publishing has one extra step:
+    1. FileZilla: upload the 3 files to /gnss_update/pilot/ (as today).
+    2. GitHub website: open the repository > folder "pilot" >
+       "Add file" > "Upload files" > drag the same 3 files > "Commit
+       changes". (Same for "stable" after promote.)
+  If FTP is down, step 2 alone is enough - devices will use the backup.
+
+7. ONE-TIME SETUP (I will guide you step by step)
+-------------------------------------------------
+  You (GitHub website, ~15 min):
+    1. Create a free GitHub account (company e-mail recommended).
+    2. Create a PRIVATE repository, e.g. "gnss-ota" with folders
+       pilot/ and stable/ (I give you a README to upload first).
+    3. Create a "fine-grained personal access token":
+         only this repository, permission "Contents: Read-only", nothing
+         else. Copy it once (GitHub shows it only once).
+       Do NOT paste the token in chat or in any project file.
+  Board (bench first):
+    install_ota.sh asks for it, like the FTP password, and stores it in
+    /etc/gnss-update/backup.conf   (root only, mode 600):
+        type=github
+        repo=<account>/gnss-ota
+        branch=main
+        token=<asked at install, never in a file on the PC>
+    Leaving it empty = no backup (device works exactly like today).
+
+  Token expiry: GitHub tokens normally have an end date (up to 1 year).
+    About a month before, make a new token and send it to the devices
+    with a signed update (same way as changing the FTP login, guide
+    section F; the updater tests the new token before using it).
+    Put the end date in your calendar. If a token expires anyway, only
+    the backup stops working; the FTP path is not affected.
+
+8. CODE CHANGES (all in Beagle_Configuration_Log\our_code\ota\)
+---------------------------------------------------------------
+  gnss-updater.sh
+    - new "source" layer: src_ok / src_get used by check and health,
+      with two kinds: ftp (today's code, unchanged) and github
+      (HTTPS GET via api.github.com contents, token read from a 600
+      file with curl -H @file, resumable, 3 tries).
+    - check: main first, backup if main fails (section 3).
+    - health: main OR backup reachable (section 4).
+    - report queue + upload of queued reports (section 5).
+    - status/UI: new line "last_source=main|backup" (shown under
+      Software Update so you can see which server was used).
+    - "serverconf" packages may also carry backup.conf (token change);
+      tested before it replaces the old one, like server.conf today.
+    - UPDATER_VERSION 1 -> 2.
+  install_ota.sh   ask for the optional GitHub repo + token; keep existing
+                   values on re-run (as with the FTP password).
+  undo_ota.sh      also removes backup.conf.
+  make_release.sh  no change (prints a reminder to upload to GitHub too).
+  OTA_UPDATE_GUIDE.txt  new section H "Backup server (GitHub)".
+  Nothing changes in the Java program, server.c or the web UI except the
+  one status line (optional; can be left out).
+
+  Field devices do not have the updater yet, so the new updater simply
+  becomes the version used for the production rollout. On the bench
+  board it is installed by re-running install_ota.sh (keeps password,
+  channel, state). Undo: run the old install_ota.sh again.
+
+9. TESTS ON THE BENCH BOARD
+---------------------------
+  B1  FTP up, backup set      -> installs from FTP (as today), source=main
+  B2  FTP down (we simulate it with a wrong port in a test copy of
+      server.conf), package only on GitHub -> installs from backup,
+      health OK, report QUEUED
+  B3  FTP back                -> queued report uploaded at next check
+  B4  Forged manifest on GitHub (not signed by you) -> REFUSED
+  B5  Wrong / expired token, FTP down -> "backup not reachable", nothing
+      changes, device keeps running
+  B6  Backup older than installed version -> "up to date", no action
+  B7  Linux package not promoted on GitHub stable -> REFUSED on stable
+  B8  Install now from the UI while FTP is down -> installs from backup
+  B9  Rollback while FTP is down (bad package) -> rolled back, report
+      queued, version blacklisted
+  Tests B2 and B4-B9 do NOT need your real FTP server to be up - useful
+  now. B1 and B3 wait until the FTP server is back.
+
+10. RISKS / OPEN POINTS
+-----------------------
+  - GitHub limit: 5000 requests per hour per token. A check is ~2
+    requests and the backup is used only when FTP is down, so this is
+    far above our needs.
+  - Token renewal is a yearly task (section 7). Missing it only disables
+    the backup, never the device.
+  - Your company policy may not allow company software on GitHub. If so,
+    the same code works with another HTTPS store (Backblaze B2 /
+    Cloudflare R2 / GitLab) - tell me before we start.
+
+11. DECISIONS NEEDED FROM YOU
+-----------------------------
+  [ ] OK to use a private GitHub repository as the backup?
+  [ ] Show "main/backup" in the web UI status, or log only?
+  [ ] Start now (most tests can run while your FTP server is down)?

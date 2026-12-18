@@ -1,0 +1,128 @@
+GNSS Rover/Base  -  OVER-THE-AIR (OTA) UPDATE  -  USER GUIDE
+=============================================================
+Folder (PC): D:\ClaudeWorkSpace\GNSS_Rover_Base\Beagle_Configuration_Log\our_code\ota
+Plan / design: GNSS_Rover_Base\OTA_UPDATE_PLAN.txt
+
+WHAT IT DOES
+  Field devices download SIGNED update packages from the update FTP server
+  and install them by themselves. Every install is checked (services stay up,
+  Java heartbeat, UI answers, hotspot, update server reachable). If anything
+  fails, the old version is restored automatically and the failed version is
+  never tried again. A power cut during an install is recovered at next boot.
+
+  Can update: JAR, UI (index.html + ui/), server.c (compiled ON the device),
+  any other file, Linux settings (scripts), and the update-server login.
+
+WHEN DEVICES CHECK
+  - 2 min after every boot (= every wake-up in burst mode) and every 6 h.
+  - Web UI > Settings > Software Update:  Check now / Install now.
+    (updater 2 + UI 1.7.5 or newer) A dialog locks the page and shows a progress
+    bar: step, detail, time remaining ("at most" for waits); orange while a
+    rollback runs; at the end a green / blue / red result with the reason + OK.
+    Automatic runs show the bar inside the section (page stays usable).
+    After a UI update press Ctrl+F5 to load the new page.
+  Install happens right after a data upload ("safe point"):
+  automatic: waits up to 3 h, manual (Install now): waits up to 2 min.
+  Burst: the device delays its sleep (max 10 min) while an update runs.
+  Never installs 15:40-16:20 (daily reboot at 16:06).
+  Data logging stops ~1-3 min during an install.
+
+---------------------------------------------------------------------
+A. ONE-TIME: SIGNING KEYS (PC, Git Bash)
+---------------------------------------------------------------------
+  cd /d/ClaudeWorkSpace/GNSS_Rover_Base/Beagle_Configuration_Log/our_code/ota
+  bash make_release.sh keys
+    keys/update_priv.pem  = SECRET. Back it up (2 places, e.g. USB + safe).
+                            Lost  -> you can never publish updates again.
+                            Leaked -> others could publish updates.
+                            Never upload it / email it / put it on a device.
+    keys/update_pub.pem   = goes to every device (install_ota.sh).
+
+---------------------------------------------------------------------
+B. ONE-TIME PER DEVICE: INSTALL THE UPDATER
+---------------------------------------------------------------------
+  PC (cmd, in the ota folder):
+    plink -pw beagle debian@BOARD_IP "mkdir -p /home/debian/ota"
+    pscp -pw beagle gnss-updater.sh install_ota.sh undo_ota.sh gnss_serial.c serial_reader.c serial_reader.h keys/update_pub.pem debian@BOARD_IP:/home/debian/ota/
+  Board:
+    cd ~/ota && sed -i 's/\r$//' *.sh && sudo bash install_ota.sh
+      (asks the update-FTP password once; stored in /etc/gnss-update/server.conf, root only)
+  New devices start on channel "pilot". For normal field devices:
+    echo channel=stable | sudo tee /etc/gnss-update/device.conf
+  Re-running install_ota.sh upgrades the updater and keeps password + channel.
+  Remove: sudo bash undo_ota.sh   (program files stay as they are)
+
+---------------------------------------------------------------------
+C. MAKING A RELEASE  (PC, Git Bash)
+---------------------------------------------------------------------
+  1. Build the program as usual (mvn clean package for the JAR).
+  2. Choose a NEW version number, always higher than the last one (1.3.0 -> 1.4.0).
+  3. bash make_release.sh build 1.4.0 jar ui server
+        parts:  jar     target/GNSS_Rover_Base.jar
+                ui      gnss/index.html + gnss/ui/
+                server  server.c  (compiled on each device; compile error = rejected)
+                files   ota_parts/files/  (mirror of device paths,
+                        e.g. ota_parts/files/home/debian/gnss/x.txt)
+                linux   ota_parts/linux/  (see E)
+                serverconf ota_parts/server.conf  (see F)
+     Put only the parts that changed (smaller download).
+  4. Output: release/1.4.0/pilot/  (3 files: package, manifest.txt, manifest.txt.sig)
+
+---------------------------------------------------------------------
+D. PUBLISHING: PILOT FIRST, THEN STABLE  (FileZilla)
+---------------------------------------------------------------------
+  Site: 122.15.209.75  port 50004  plain FTP  passive  user OTAGNSS
+  1. Upload release/<ver>/pilot/* to /gnss_update/pilot/  (overwrite).
+     View manifest.txt on the server -> must show the new version.
+  2. Wait for the pilot devices (or press Install now on them).
+     Check /gnss_update/reports/ : result=OK for every pilot device.
+  3. bash make_release.sh promote 1.4.0     (asks YES)
+     -> release/1.4.0/stable/   upload to /gnss_update/stable/
+  Linux-script packages: stable devices REFUSE them unless promoted
+  (pilot_passed=yes is only written by "promote").
+
+  Reports: /gnss_update/reports/<serial>_<YYYYMMDD_HHMMSS>.txt, written only
+  when something happens. result= OK | ROLLED_BACK | ROLLBACK_UNHEALTHY |
+  PRECHECK_FAILED, plus the last 20 log lines.
+
+---------------------------------------------------------------------
+E. LINUX-SETTINGS PACKAGES  (strictest rules)
+---------------------------------------------------------------------
+  ota_parts/linux/ must contain ALL of:
+    apply.sh           makes the change (runs as root, 5 min timeout)
+    verify.sh          exit 0 only if the change is correct (2 min timeout)
+    undo.sh            reverses the change
+    files_touched.txt  every file apply.sh changes (absolute paths, one per line)
+  The updater backs up files_touched itself. verify fails -> undo.sh + restore.
+  Health check fails (also after a reboot) -> undo.sh + restore.
+  Rules: keep scripts small; test on the bench board first; never touch the
+  hardware watchdog; always pilot first (enforced).
+
+---------------------------------------------------------------------
+F. MOVING TO A NEW UPDATE SERVER
+---------------------------------------------------------------------
+  1. Prepare the new server: same folders (/gnss_update/pilot, stable,
+     reports) and a copy of the current manifest + package in each.
+  2. Create ota_parts/server.conf:
+        host=NEW_HOST
+        port=21
+        user=NEW_USER
+        password=NEW_PASSWORD
+        folder=/gnss_update
+        active_mode=no
+  3. bash make_release.sh build <ver> serverconf   -> pilot, then promote.
+  Devices test the new login first; if it fails they keep the old server.
+  Keep the old server running until every device reports from the new one.
+  Delete ota_parts/server.conf from the PC afterwards (it holds a password).
+
+---------------------------------------------------------------------
+G. USEFUL BOARD COMMANDS
+---------------------------------------------------------------------
+  sudo /opt/gnss-update/gnss-updater status          state, versions, last log
+  sudo /opt/gnss-update/gnss-updater update --manual check + install now
+  sudo tail -50 /var/lib/gnss-update/updater.log     full log
+  cat /run/gnss-update/status                        what the UI shows
+  systemctl list-timers gnss-updater.timer           next automatic check
+  Backups of the last 2 versions: /var/lib/gnss-update/backup/
+  A version that failed is listed in /var/lib/gnss-update/bad_versions
+  (fix the problem and release a HIGHER version number).

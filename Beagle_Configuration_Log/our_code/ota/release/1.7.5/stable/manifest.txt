@@ -1,0 +1,9 @@
+version=1.7.5
+channel=stable
+package=gnss_update_1.7.5.tar.gz
+sha256=445bdb851c4e9971b37789f7f3ab23db9737e3e80946275aff352b40effdc030
+size=29909
+has_linux=no
+pilot_passed=yes
+min_updater=1
+created=2026-12-18 11:48:39
