@@ -3,11 +3,34 @@
 =============================================================================
 Written 2026-12-18. Read this first when you come back to OTA after a long time.
 
-State when written:
-  Bench board 192.168.10.100 : program version 1.8.0, updater 2, channel pilot
-  FTP /gnss_update/pilot/    : 1.8.0  (server.c request-reading fix)
-  FTP /gnss_update/stable/   : 1.7.5  (web page with update dialog)
-  Field devices              : OTA NOT installed yet (see 9 + 10)
+THE GUIDES - for everyday work use these step-by-step guides. This handbook
+explains the background (how and why). All are in the folder
+  D:\ClaudeWorkSpace\GNSS_Rover_Base\Beagle_Configuration_Log\our_code\ota\
+
+  1. OTA_UPDATE_GUIDE.txt
+       Short user guide: what OTA does, what the web page Software Update
+       shows, when devices check for updates.
+       D:\ClaudeWorkSpace\GNSS_Rover_Base\Beagle_Configuration_Log\our_code\ota\OTA_UPDATE_GUIDE.txt
+  2. OTA_RELEASE_GUIDE_STEP_BY_STEP.txt
+       Make and publish a release (build, pilot test, promote, stable),
+       switch a device between pilot and stable, fix a bad stable version.
+       D:\ClaudeWorkSpace\GNSS_Rover_Base\Beagle_Configuration_Log\our_code\ota\OTA_RELEASE_GUIDE_STEP_BY_STEP.txt
+  3. OTA_FIELD_DEVICE_SETUP_GUIDE.txt
+       Install the updater on a new field device, first update, checks,
+       upgrade/remove the updater, device list.
+       D:\ClaudeWorkSpace\GNSS_Rover_Base\Beagle_Configuration_Log\our_code\ota\OTA_FIELD_DEVICE_SETUP_GUIDE.txt
+
+  Which one do I need?
+    "I changed the program and want it on the devices"   -> guide 2
+    "A new / old device must start updating itself"       -> guide 3
+    "Somebody asks what Software Update on the page does" -> guide 1
+    "Something strange happens / I want to understand"    -> this handbook
+
+State (updated 2026-12-18, after the first full release):
+  Bench board 192.168.10.100 : program version 1.9.0, updater 2, channel pilot
+  FTP /gnss_update/pilot/    : 1.9.0  (full release: jar + ui + server)
+  FTP /gnss_update/stable/   : 1.9.0  (promoted, checked from the bench board)
+  Field devices              : OTA NOT installed yet (see 9 and guide 3)
 
 Contents
   1. Quick facts (where everything is)
@@ -38,8 +61,10 @@ PC (Windows)
     keys\update_priv.pem   SECRET signing key  (see 4 and 12)
     keys\update_pub.pem    public key, copied to every device
     release\<version>\pilot\   and  \stable\   built packages
-    OTA_UPDATE_GUIDE.txt   short user guide
-    OTA_HANDBOOK.txt       this file
+    OTA_UPDATE_GUIDE.txt                 guide 1: short user guide
+    OTA_RELEASE_GUIDE_STEP_BY_STEP.txt   guide 2: make + publish a release
+    OTA_FIELD_DEVICE_SETUP_GUIDE.txt     guide 3: set up a field device
+    OTA_HANDBOOK.txt                     this file
   Other documents (project folder)
     OTA_UPDATE_PLAN.txt        original design + decisions (Dec 12 2026)
     OTA_PROGRESS_BAR_PLAN.txt  progress bar / messages design
@@ -85,7 +110,7 @@ Device (BeaglePlay, Debian 12, user debian)
 
 Versions in use
   Updater version (UPDATER_VERSION in gnss-updater.sh): 2
-  Program version (OTA packages): 1.8.0 on the bench board
+  Program version (OTA packages): 1.9.0 on the bench board and on stable
 
 -----------------------------------------------------------------------------
 2. HOW OTA WORKS - THE BIG PICTURE
@@ -254,6 +279,9 @@ Reports  (/gnss_update/reports/<serial>_<YYYYMMDD_HHMMSS>.txt)
 -----------------------------------------------------------------------------
 5. MAKING A RELEASE
 -----------------------------------------------------------------------------
+Step by step for beginners: OTA_RELEASE_GUIDE_STEP_BY_STEP.txt (guide 2).
+This chapter adds the details for ALL part types (files, linux, serverconf).
+
 Tools on the PC
   - Git Bash (bash, openssl, tar, sha256sum)   - make_release.sh
   - JDK 17 + Maven                              - the Java program
@@ -268,7 +296,7 @@ Open Git Bash in the OTA folder:
 
 5.1 Choose the version number
   - ALWAYS higher than every version used before (also higher than versions
-    that failed). Last used: 1.8.0.  Next e.g. 1.8.1 (small fix) or 1.9.0.
+    that failed). Last used: 1.9.0.  Next e.g. 1.9.1 (small fix) or 1.10.0.
   - Never reuse a number, never go down. A device ignores lower/equal versions
     and skips versions in its bad_versions list.
   - Optional habit: also write the number in the program's version text.
@@ -326,6 +354,9 @@ Open Git Bash in the OTA folder:
 -----------------------------------------------------------------------------
 6. PUBLISHING: PILOT FIRST, THEN STABLE
 -----------------------------------------------------------------------------
+Step by step with all checks: OTA_RELEASE_GUIDE_STEP_BY_STEP.txt (guide 2),
+parts E and F. Switching a device's channel: same guide, part G.
+
   1. FileZilla: site 122.15.209.75, port 50004, plain FTP, passive, OTAGNSS.
      Upload the 3 files of release\<ver>\pilot\ to /gnss_update/pilot/
      (overwrite). Delete the old .tar.gz in that folder.
@@ -421,6 +452,9 @@ C. ONE DEVICE BY HAND (emergency, e.g. device cut off)
 -----------------------------------------------------------------------------
 8. INSTALLING / UPGRADING / REMOVING THE UPDATER ON A DEVICE
 -----------------------------------------------------------------------------
+Step by step for a field device (with checks and troubleshooting):
+OTA_FIELD_DEVICE_SETUP_GUIDE.txt (guide 3). Short version below.
+
 The updater itself is NOT updated by OTA (a running script must not replace
 itself). It is installed/upgraded over SSH with install_ota.sh.
 
@@ -456,18 +490,17 @@ Updater version vs program version
   a. A device on which the updater is installed for the first time starts at
      installed_version=1.0.0, whatever program it really has.
      It then installs the newest package of its channel - but ONLY THE PARTS
-     INSIDE THAT PACKAGE. Stable is now 1.7.5 = web page only. A field device
-     with an old JAR or old server.c would get the new page but keep its old
-     JAR/server.c (the page needs server.c routes /update_status and
-     /update_request from 1.2.0+, and the Java OTA hooks from 1.1.0+).
-     => Before the rollout publish ONE FULL release with all parts, e.g.
-          mvn clean package
-          bash make_release.sh build 1.9.0 jar ui server
-        pilot it on the bench board, promote it, upload to stable/.
-     Or bring each field device up to date with deploy.bat before installing
-     the updater.
-  b. Install the updater on each device (8), set channel=stable, check the
-     first report in reports/.
+     INSIDE THAT PACKAGE. The page needs server.c routes /update_status and
+     /update_request (1.2.0+) and the Java OTA hooks (1.1.0+), so the stable
+     release must contain all parts.
+     DONE 2026-12-18: full release 1.9.0 (jar ui server) is on stable.
+     Keep it like that: if a later stable release has only some parts
+     (e.g. 1.9.1 = ui only), a NEW device gets only those parts on top of
+     its old program. Before setting up new devices after such a release,
+     publish a full release again, or bring the device up to date with
+     deploy.bat first.
+  b. Install the updater on each device (guide 3), set channel=stable, check
+     the first report in reports/.
   c. Do it on ONE field device first, then a few, then all.
   d. Not yet tested on full hardware: the burst-mode sleep hold during an
      update, and the Rover+Base "Test Communication" test (test E, needs a
@@ -478,7 +511,7 @@ Updater version vs program version
 -----------------------------------------------------------------------------
   [ ] Back up keys\update_priv.pem in 2 safe places (chapter 4).
   [ ] Keep the FTP password somewhere safe - it is not in any project file.
-  [ ] Version numbers only go UP. Last used: 1.8.0. Failed numbers are
+  [ ] Version numbers only go UP. Last used: 1.9.0. Failed numbers are
       burned too (1.0.3, 1.0.4, 1.4.1, 1.7.6 failed on the bench board).
   [ ] Pilot first, always. Stable only after result=OK reports.
   [ ] After uploading, delete the OLD .tar.gz in that FTP folder, and View
@@ -565,9 +598,9 @@ Also keep separately: the FTP password, the board login.
 
 About the name "0.0.1": if you call this BACKUP "0.0.1", that is only a name
 for the backup archive. It is NOT an OTA version number. Devices are already
-on OTA version 1.8.0 - an OTA package numbered 0.0.1 would be ignored as
-"older". OTA packages must continue from 1.8.0 upwards (1.8.1, 1.9.0, ...).
-Suggested archive name: GNSS_Rover_Base_backup_0.0.1_2026-12-18 (OTA 1.8.0).
+on OTA version 1.9.0 - an OTA package numbered 0.0.1 would be ignored as
+"older". OTA packages must continue from 1.9.0 upwards (1.9.1, 1.10.0, ...).
+Suggested archive name: GNSS_Rover_Base_backup_0.0.1_2026-12-18 (OTA 1.9.0).
 
 -----------------------------------------------------------------------------
 13. HISTORY OF TESTS AND VERSIONS (bench board, all PASSED)
@@ -588,6 +621,8 @@ Suggested archive name: GNSS_Rover_Base_backup_0.0.1_2026-12-18 (OTA 1.8.0).
   Stable promote      1.7.5 promoted, stable files accepted by the board
   server.c fix        1.8.0: request headers read completely, header names
   (Dec 18)            case-insensitive (split / lower-case requests now work)
+  First full release  1.9.0 (jar ui server), built by the user with guide 2:
+  (Dec 18)            installed OK on the bench board, promoted, on stable
   Failed version numbers (never reuse): 1.0.3 1.0.4 1.4.1 1.7.6
   Unused numbers (built, never uploaded): 1.7.2, 1.7.4
 =============================================================================

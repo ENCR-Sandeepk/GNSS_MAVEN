@@ -6,4 +6,4 @@ size=657733
 has_linux=no
 pilot_passed=yes
 min_updater=1
-created=2026-12-18 13:41:19
+created=2026-12-18 13:48:18

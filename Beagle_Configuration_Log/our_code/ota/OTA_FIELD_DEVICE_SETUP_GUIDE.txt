@@ -1,0 +1,370 @@
+=============================================================================
+  OTA FIELD DEVICE SETUP GUIDE - STEP BY STEP (FOR BEGINNERS)
+  How to install the OTA updater on a field device, so that it updates
+  itself from the FTP server from then on.
+=============================================================================
+Written 2026-12-18. Current stable release on FTP: 1.9.0 (jar + ui + server).
+
+Related documents (all in D:\ClaudeWorkSpace\GNSS_Rover_Base\Beagle_Configuration_Log\our_code\ota):
+  OTA_HANDBOOK.txt
+      THE HANDBOOK: how OTA works in detail, all part types,
+      FTP-login change, troubleshooting, backup checklist
+      D:\ClaudeWorkSpace\GNSS_Rover_Base\Beagle_Configuration_Log\our_code\ota\OTA_HANDBOOK.txt
+  OTA_UPDATE_GUIDE.txt
+      guide 1: short user guide
+      D:\ClaudeWorkSpace\GNSS_Rover_Base\Beagle_Configuration_Log\our_code\ota\OTA_UPDATE_GUIDE.txt
+  OTA_RELEASE_GUIDE_STEP_BY_STEP.txt
+      guide 2: make + publish a release, switch channels
+      D:\ClaudeWorkSpace\GNSS_Rover_Base\Beagle_Configuration_Log\our_code\ota\OTA_RELEASE_GUIDE_STEP_BY_STEP.txt
+
+Contents
+  PART A  What you are going to do, and why
+  PART B  What you need before you start
+  PART C  Step 1-3   Connect to the device and copy the files (PC)
+  PART D  Step 4-8   Install the updater (on the device, in PuTTY)
+  PART E  Step 9-11  Check that everything worked
+  PART F  Keep a device list
+  PART G  Later: upgrade or remove the updater
+  PART H  When something goes wrong
+  PART I  Short checklist for the next device
+
+=============================================================================
+PART A  WHAT YOU ARE GOING TO DO, AND WHY
+=============================================================================
+A field device does not update itself yet. To make it do that, you install
+a small program on it once: the UPDATER. This is done by hand (over SSH),
+one time per device. After that the device updates itself forever.
+
+What the installation puts on the device:
+  /opt/gnss-update/gnss-updater    the updater program
+  /etc/gnss-update/server.conf     FTP login (password, readable only by root)
+  /etc/gnss-update/device.conf     the channel: stable (field) or pilot (test)
+  /etc/gnss-update/update_pub.pem  public key - checks your signatures
+  /etc/gnss-update/gnss_serial     reads the device serial for the reports
+  5 small systemd units            start the updater 2 min after every boot,
+                                   every 6 hours, and when someone presses
+                                   Check now / Install now on the web page
+The installer does NOT change or restart the GNSS program, web page or web
+server. It only adds new files.
+
+What happens right after the installation:
+  A freshly installed updater thinks the device has version 1.0.0. So it
+  immediately finds the stable release (1.9.0) on FTP and installs it. 1.9.0
+  contains the Java program, the web page and the web server - the device
+  is then completely up to date, with the "Software Update" section on its
+  web page. In this guide you start that first update yourself (step 8), so
+  you can watch it and check it.
+
+  WARNING: the first update REPLACES the device's Java program, web page and
+  server.c with the 1.9.0 versions. If this device had special changes in
+  these files that are not in 1.9.0, they will be gone (the old files are
+  kept in a backup on the device, see PART H). Device settings, calibration
+  and logs (gnss/config, .sys_cal.dat, logs) are NOT touched.
+
+Time needed: about 20 minutes per device.
+
+=============================================================================
+PART B  WHAT YOU NEED BEFORE YOU START
+=============================================================================
+  [ ] The FTP password of user OTAGNSS (it is not written in any file - you
+      must know it). You type it ONCE on the device.
+  [ ] Your PC with this OTA folder:
+      D:\ClaudeWorkSpace\GNSS_Rover_Base\Beagle_Configuration_Log\our_code\ota
+  [ ] PuTTY installed on the PC (putty, plink, pscp).
+  [ ] The device: powered, switched on, and it must stay ON and AWAKE for
+      about 20 minutes. Best: do it on your desk / workshop with power
+      supply, not in the field on battery.
+      BURST MODE devices sleep - see the note in step 8.
+  [ ] The device has INTERNET (it must reach the FTP server), e.g. LAN cable
+      with internet, or its normal mobile/modem connection.
+  [ ] Device login (normally user debian, password beagle).
+  [ ] Do NOT do it between 15:40 and 16:20 (the device restarts daily at
+      16:06, and updates are not installed in that window).
+
+How do I reach the device from my PC? Two ways:
+  a) LAN cable / same network: use the device's IP address (the bench board
+     is 192.168.10.100; a field device has its own address).
+  b) Its Wi-Fi hotspot: connect the PC's Wi-Fi to the device's hotspot. The
+     device then has the address 192.168.50.1.
+     (Only if the device also has internet through another connection.)
+In this guide the device address is written as  DEVICE_IP . Replace it
+everywhere by the real address, e.g. 192.168.50.1.
+
+=============================================================================
+PART C  CONNECT AND COPY THE FILES  (on the PC, PowerShell)
+=============================================================================
+-----------------------------------------------------------------------------
+STEP 1  Check that the PC can reach the device
+-----------------------------------------------------------------------------
+Open PowerShell:
+    >> ping DEVICE_IP
+  CHECK: "Reply from DEVICE_IP ..." lines. If "Request timed out": wrong
+         address or not connected - fix that first.
+
+    >> plink -pw beagle debian@DEVICE_IP "hostname; uptime"
+  The FIRST time, PuTTY asks "Store key in cache? (y/n)" -> type y, Enter.
+  CHECK: it prints the device name and how long it is running.
+
+-----------------------------------------------------------------------------
+STEP 2  Check the device: tools, internet, updater not yet installed
+-----------------------------------------------------------------------------
+    >> plink -pw beagle debian@DEVICE_IP "which gcc curl openssl flock timedatectl; ls /opt/gnss-update 2>&1; ping -c 2 122.15.209.75"
+
+  CHECK: 5 lines with paths (/usr/bin/gcc, /usr/bin/curl, ...).
+         A missing tool -> see PART H "tool missing".
+  CHECK: "ls: cannot access '/opt/gnss-update'" = updater NOT installed yet
+         (good). If it lists files, the updater is already there - see PART G.
+  CHECK: the ping shows "2 received" or at least does not say "Network is
+         unreachable". (Some networks block ping; then the real test is
+         step 8.)
+
+-----------------------------------------------------------------------------
+STEP 3  Copy the 7 installer files to the device
+-----------------------------------------------------------------------------
+Go to the OTA folder and copy (2 commands):
+    >> cd D:\ClaudeWorkSpace\GNSS_Rover_Base\Beagle_Configuration_Log\our_code\ota
+    >> plink -pw beagle debian@DEVICE_IP "mkdir -p /home/debian/ota"
+    >> pscp -pw beagle gnss-updater.sh install_ota.sh undo_ota.sh gnss_serial.c serial_reader.c serial_reader.h keys\update_pub.pem debian@DEVICE_IP:/home/debian/ota/
+
+  CHECK: pscp shows 7 lines with 100%.
+  These files contain NO secret: update_pub.pem is the PUBLIC key.
+  NEVER copy keys\update_priv.pem to a device.
+
+=============================================================================
+PART D  INSTALL THE UPDATER  (on the device, in PuTTY)
+=============================================================================
+From now on you type the commands IN A PUTTY WINDOW (a command line on the
+device), not in PowerShell.
+
+-----------------------------------------------------------------------------
+STEP 4  Open a PuTTY window on the device
+-----------------------------------------------------------------------------
+  Start menu > PuTTY.  Host Name: DEVICE_IP   Port: 22   Connection: SSH
+  > Open.  "login as:" debian  Enter,  password: beagle  Enter
+  (the password is not shown while typing - that is normal).
+  You now see a prompt like   debian@BeagleBone:~$
+  Paste into PuTTY = RIGHT mouse click.
+
+  Commands starting with "sudo" may ask   [sudo] password for debian:
+  -> type the device password (beagle) and Enter.
+
+-----------------------------------------------------------------------------
+STEP 5  Set the channel to STABLE (before installing)
+-----------------------------------------------------------------------------
+    $ sudo mkdir -p /etc/gnss-update
+    $ echo channel=stable | sudo tee /etc/gnss-update/device.conf
+
+  CHECK: it prints   channel=stable
+  Why first? The installer starts the updater at once. If this file did not
+  exist, the installer would create it with channel=pilot (test releases!).
+  An existing file is kept by the installer.
+
+-----------------------------------------------------------------------------
+STEP 6  Run the installer
+-----------------------------------------------------------------------------
+    $ cd ~/ota
+    $ sed -i 's/\r$//' *.sh
+    $ sudo bash install_ota.sh
+
+(The sed command repairs Windows line endings - harmless if not needed.)
+
+The installer prints 4 steps:
+    [1/4] build gnss_serial
+    [2/4] install files
+    [3/4] update server
+          Update FTP password for user OTAGNSS:   <- type the FTP password,
+                                                     Enter (not shown)
+    [4/4] boot-recovery service
+    ... a short status ...
+    Done. Device channel = channel=stable
+
+  CHECK: the last line says   channel=stable
+  If you see "ERROR: ..." the installer stopped and nothing was changed -
+  see PART H.
+
+  Typing mistake in the FTP password? You will see it in step 8 ("refused
+  the login"). Fix: PART H "wrong FTP password".
+
+-----------------------------------------------------------------------------
+STEP 7  Stop the automatic first run
+-----------------------------------------------------------------------------
+The installer has started the automatic updater. Automatic runs wait for a
+random time (up to 20 min) and then up to 3 hours for a "safe moment".
+We stop it and start the update ourselves in step 8, which waits at most
+2 minutes:
+
+    $ sudo systemctl stop gnss-updater.service
+
+  A message "...its triggering units are still active: gnss-updater.timer"
+  is normal (the 6-hour timer stays on - that is what we want).
+  Nothing is installed at this point, so stopping is safe.
+
+-----------------------------------------------------------------------------
+STEP 8  Run the first update (installs 1.9.0) and wait
+-----------------------------------------------------------------------------
+    $ sudo /opt/gnss-update/gnss-updater update --manual
+
+  The command prints the log lines as it works ("check: new version 1.9.0
+  ... downloading", "pre: all checks passed", ... "INSTALLED OK") and the
+  prompt comes back after about 5 to 8 minutes (up to 5 minutes more if the
+  device clock is not yet set from the internet). Do not close PuTTY and do
+  not switch the device off. What happens meanwhile:
+    - download of 1.9.0 + checks + compiling server.c      (~1 min)
+    - waiting for a safe moment                             (max 2 min)
+    - backup of the old files, install                      (~10 s)
+      gnss.service and the web server restart
+    - health check                                          (~2 min 20 s)
+
+  Want to watch? Open a SECOND PuTTY window (step 4) and type:
+    $ sudo tail -f /var/lib/gnss-update/updater.log
+  (stop watching with Ctrl+C)
+
+  BURST MODE NOTE: the old program on a field device cannot hold back its
+  sleep for an update (that ability comes WITH 1.9.0). If the device goes
+  to sleep / powers off in the middle, the updater puts the old files back
+  at the next boot (rollback) and tries again later. To avoid that, run this
+  step while the device is in continuous mode, or right after it woke up.
+
+=============================================================================
+PART E  CHECK THAT EVERYTHING WORKED
+=============================================================================
+-----------------------------------------------------------------------------
+STEP 9  Status on the device
+-----------------------------------------------------------------------------
+    $ sudo /opt/gnss-update/gnss-updater status
+
+  CHECK:
+    installed_version=1.9.0
+    state=IDLE
+    channel=stable
+    updater=2
+    serial=<the real device serial>     (NOSERIAL-... means the device has
+                                          no ~/gnss/.sys_cal.dat - still OK,
+                                          but note the name for PART F)
+  In the "last log" lines:  "install: 1.9.0 INSTALLED OK"
+                            "report uploaded reports/<serial>_<date>.txt"
+
+  Also check the services:
+    $ systemctl is-active gnss.service gnss_gui_server.service
+  CHECK: two lines "active".
+
+-----------------------------------------------------------------------------
+STEP 10  Report on the FTP server  (FileZilla on the PC)
+-----------------------------------------------------------------------------
+  /gnss_update/reports/  (F5 to refresh) -> a new file whose name starts
+  with the device serial and ends with today's date/time. View it:
+  CHECK:  result=OK   version=1.9.0   channel=stable   updater=2
+
+-----------------------------------------------------------------------------
+STEP 11  Web page
+-----------------------------------------------------------------------------
+  Browser: http://DEVICE_IP:8080 , press Ctrl+F5 (new page!), log in,
+  Settings > Software Update.
+  CHECK: Installed version 1.9.0, status Idle, last result green.
+  Press "Check now" -> dialog -> "Up to date. Version 1.9.0 is the newest".
+
+  Done. You can close PuTTY. The folder ~/ota on the device can stay (useful
+  for a later upgrade of the updater, PART G); it contains no secret.
+
+=============================================================================
+PART F  KEEP A DEVICE LIST
+=============================================================================
+Write every device into a list (Excel or text), for example:
+
+  Serial            Site / name    IP / hotspot    OTA installed   Channel
+  ----------------  -------------  --------------  --------------  -------
+  NOSERIAL-3408e1.. bench board    192.168.10.100  2026-12-12      pilot
+  ...
+
+Why: the reports on FTP are named by serial. With the list you can see
+after each release which devices have sent result=OK and which not
+(switched off, no internet, failed).
+
+=============================================================================
+PART G  LATER: UPGRADE OR REMOVE THE UPDATER
+=============================================================================
+The updater itself is NEVER updated by OTA. If one day gnss-updater.sh
+changes (new UPDATER_VERSION), repeat on every device:
+  - STEP 3  (copy the files again - overwrite)
+  - STEP 4 + 6  (sudo bash install_ota.sh)
+The installer keeps the FTP password, the channel and the installed version
+(it does not ask for the password again). Check with step 9: updater=<new>.
+Before that it is good to keep a copy of the old one:
+    $ sudo cp -a /opt/gnss-update/gnss-updater /opt/gnss-update/gnss-updater.bak
+
+Change a device's channel later: OTA_RELEASE_GUIDE_STEP_BY_STEP.txt part G.
+
+Remove the updater (the program files stay as they are):
+    $ sudo bash ~/ota/undo_ota.sh
+  with "--purge" at the end it also deletes the update log and backups.
+
+=============================================================================
+PART H  WHEN SOMETHING GOES WRONG
+=============================================================================
+Installer says "ERROR: <file> missing - nothing changed"
+    Step 3 was not complete. Repeat step 3.
+
+Installer says "Please run with sudo"
+    You typed "bash install_ota.sh" without sudo in front.
+
+Installer: gcc error / "gcc: command not found" (tool missing in step 2)
+    The device image has no compiler. With internet on the device:
+        $ sudo apt update && sudo apt install -y build-essential curl openssl
+    then repeat step 6. (A device without gcc can also not install server.c
+    updates - all devices need it.)
+
+"wrong FTP password" - status/log shows "refused the login"
+    $ sudo rm /etc/gnss-update/server.conf
+    $ cd ~/ota && sudo bash install_ota.sh       (asks the password again)
+    then steps 7 and 8 again.
+
+Log shows "Cannot connect to the update server" / step 8 ends quickly with
+no install
+    The device has no internet, or the FTP server is down. Check the device
+    connection (step 2 ping), then step 8 again.
+
+Log shows "health check failed ... was restored" (ROLLED_BACK report)
+    1.9.0 did not work on this device and the old program was put back
+    automatically. The device works as before. 1.9.0 is now on its
+    "bad versions" list and will not be tried again on this device.
+    Look at the reason in the log:
+        $ sudo tail -40 /var/lib/gnss-update/updater.log
+    Typical reasons: the device's hotspot or Java program behaves
+    differently than on the bench board. Find the cause before the next
+    release (next version, e.g. 1.9.1, will be tried again).
+    The backup of the old files is in /var/lib/gnss-update/backup/.
+
+Step 8 says "Another update run is busy ... waiting (max 15 min)"
+    Step 7 was skipped or a run started again. Just wait; or press Ctrl+C,
+    do step 7, and step 8 again.
+
+Log says "not installed between 15:40 and 16:20"
+    Daily restart window. Run step 8 again after 16:20.
+
+Web page has no "Software Update" section after step 8
+    Press Ctrl+F5. If still missing: step 9 - is installed_version 1.9.0?
+
+PuTTY: "Access denied"
+    Wrong device password. PuTTY/pscp: "Connection timed out" -> wrong IP
+    or not connected (step 1).
+
+=============================================================================
+PART I  SHORT CHECKLIST FOR THE NEXT DEVICE
+=============================================================================
+  [ ] Device on power, internet OK, not 15:40-16:20, FTP password at hand
+  [ ] PC:  ping DEVICE_IP ;  plink ... "hostname; uptime"
+  [ ] PC:  plink ... "which gcc curl openssl flock timedatectl; ls /opt/gnss-update"
+  [ ] PC (in ota folder):  plink ... "mkdir -p /home/debian/ota"
+          pscp -pw beagle gnss-updater.sh install_ota.sh undo_ota.sh gnss_serial.c serial_reader.c serial_reader.h keys\update_pub.pem debian@DEVICE_IP:/home/debian/ota/
+  [ ] PuTTY on device:
+          sudo mkdir -p /etc/gnss-update
+          echo channel=stable | sudo tee /etc/gnss-update/device.conf
+          cd ~/ota && sed -i 's/\r$//' *.sh && sudo bash install_ota.sh
+          sudo systemctl stop gnss-updater.service
+          sudo /opt/gnss-update/gnss-updater update --manual
+          sudo /opt/gnss-update/gnss-updater status
+              -> 1.9.0 (or newer), IDLE, channel=stable, updater=2
+  [ ] FileZilla: reports/ -> new file with result=OK
+  [ ] Browser: http://DEVICE_IP:8080, Ctrl+F5, Software Update OK
+  [ ] Device list updated
+=============================================================================

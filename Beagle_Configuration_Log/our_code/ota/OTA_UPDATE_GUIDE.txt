@@ -3,6 +3,18 @@ GNSS Rover/Base  -  OVER-THE-AIR (OTA) UPDATE  -  USER GUIDE
 Folder (PC): D:\ClaudeWorkSpace\GNSS_Rover_Base\Beagle_Configuration_Log\our_code\ota
 Plan / design: GNSS_Rover_Base\OTA_UPDATE_PLAN.txt
 
+Related documents (all in D:\ClaudeWorkSpace\GNSS_Rover_Base\Beagle_Configuration_Log\our_code\ota):
+  OTA_HANDBOOK.txt
+      THE HANDBOOK: how OTA works in detail, all part types,
+      FTP-login change, troubleshooting, backup checklist
+      D:\ClaudeWorkSpace\GNSS_Rover_Base\Beagle_Configuration_Log\our_code\ota\OTA_HANDBOOK.txt
+  OTA_RELEASE_GUIDE_STEP_BY_STEP.txt
+      guide 2: make + publish a release, switch channels
+      D:\ClaudeWorkSpace\GNSS_Rover_Base\Beagle_Configuration_Log\our_code\ota\OTA_RELEASE_GUIDE_STEP_BY_STEP.txt
+  OTA_FIELD_DEVICE_SETUP_GUIDE.txt
+      guide 3: set up the updater on a field device
+      D:\ClaudeWorkSpace\GNSS_Rover_Base\Beagle_Configuration_Log\our_code\ota\OTA_FIELD_DEVICE_SETUP_GUIDE.txt
+
 WHAT IT DOES
   Field devices download SIGNED update packages from the update FTP server
   and install them by themselves. Every install is checked (services stay up,

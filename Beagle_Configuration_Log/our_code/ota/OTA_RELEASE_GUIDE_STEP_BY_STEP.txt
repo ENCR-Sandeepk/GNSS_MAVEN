@@ -5,7 +5,17 @@
 Written 2026-12-18. You need no OTA knowledge to follow this guide. Do the
 parts in order, and do not skip the checks marked  CHECK: .
 
-For the full technical details see OTA_HANDBOOK.txt (same folder).
+Related documents (all in D:\ClaudeWorkSpace\GNSS_Rover_Base\Beagle_Configuration_Log\our_code\ota):
+  OTA_HANDBOOK.txt
+      THE HANDBOOK: how OTA works in detail, all part types,
+      FTP-login change, troubleshooting, backup checklist
+      D:\ClaudeWorkSpace\GNSS_Rover_Base\Beagle_Configuration_Log\our_code\ota\OTA_HANDBOOK.txt
+  OTA_UPDATE_GUIDE.txt
+      guide 1: short user guide
+      D:\ClaudeWorkSpace\GNSS_Rover_Base\Beagle_Configuration_Log\our_code\ota\OTA_UPDATE_GUIDE.txt
+  OTA_FIELD_DEVICE_SETUP_GUIDE.txt
+      guide 3: set up the updater on a field device
+      D:\ClaudeWorkSpace\GNSS_Rover_Base\Beagle_Configuration_Log\our_code\ota\OTA_FIELD_DEVICE_SETUP_GUIDE.txt
 
 Contents
   PART A  Words you need to know
