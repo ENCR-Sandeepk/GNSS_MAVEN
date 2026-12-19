@@ -610,3 +610,17 @@ body.ota-modal-open { overflow: hidden; }
     .login-card { padding: 22px 18px; }
 }
 .row-wrapper:has(.checkbox-wrapper:empty) { display: none; }
+
+/* overview status dot: hint on hover (PC), reason line on phones */
+.ov-status { position: relative; display: inline-flex; padding: 6px; margin: -6px; cursor: help; }
+.ov-status[data-hint]:hover::after {
+    content: attr(data-hint);
+    position: absolute; right: 0; top: calc(100% + 4px); z-index: 5;
+    width: max-content; max-width: 240px; white-space: normal; text-align: left;
+    background: #1e293b; color: #fff; font-size: 12px; font-weight: 500; line-height: 1.35;
+    padding: 6px 9px; border-radius: 6px; box-shadow: 0 4px 14px rgba(15,23,42,.25);
+}
+.ov-hint { display: none; font-size: 12px; line-height: 1.35; margin: -2px 0 6px; color: #b45309; }
+.ov-hint.bad { color: var(--bad); }
+.ov-hint.off { color: var(--muted, #64748b); }
+@media (hover: none) { .ov-hint { display: block; } }

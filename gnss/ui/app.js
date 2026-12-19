@@ -1863,7 +1863,7 @@ function ovSelText(id) {
     const e = document.getElementById(id);
     return (e && e.selectedIndex >= 0) ? e.options[e.selectedIndex].text : '';
 }
-function ovCard(view, title, rows, state) {
+function ovCard(view, title, rows, state, hint) {
     if (!navAvailable(view))
         return null;
     const c = document.createElement('button');
@@ -1874,11 +1874,24 @@ function ovCard(view, title, rows, state) {
     h.className = 'ov-card-head';
     const t = document.createElement('span');
     t.textContent = title;
+    const st = document.createElement('span');          // status dot + hover hint
+    st.className = 'ov-status';
     const dot = document.createElement('i');
     dot.className = 'ov-dot ' + (state || 'ok');
+    st.appendChild(dot);
+    if (hint) {
+        st.dataset.hint = hint;
+        st.setAttribute('aria-label', hint);
+    }
     h.appendChild(t);
-    h.appendChild(dot);
+    h.appendChild(st);
     c.appendChild(h);
+    if (hint && state && state !== 'ok') {                // phones (no hover): show the reason as a line
+        const hl = document.createElement('div');
+        hl.className = 'ov-hint ' + state;
+        hl.textContent = hint;
+        c.appendChild(hl);
+    }
     rows.forEach(r => {
         if (!r)
             return;
@@ -1934,43 +1947,50 @@ function navOverview() {
         ovCard('receiver', 'Receiver', [
             ['Type', type ? type.toUpperCase() : 'Not set'],
             type === 'base' ? ['Base co-ordinates', cm ? (cm.value === 'auto' ? 'Auto fix (' + ovSelText('averageDelay') + ')' : 'Manual') : 'Not set'] : null
-        ], type && type !== 'stop' ? 'ok' : 'warn'),
+        ], type && type !== 'stop' ? 'ok' : 'warn',
+            !type ? 'Receiver type is not set' : type === 'stop' ? 'Receiver is stopped (type STOP)' : 'Receiver is running as ' + type.toUpperCase()),
         ovCard('mode', 'Operating mode', [
             ['Mode', md ? (burst ? 'Burst' : 'Continuous') : 'Not set'],
             burst ? ['Window / interval', ovSelText('burstWindow') + ' / ' + ovSelText('burstInterval')] : null,
             ['Debug logging', document.getElementById('debugEnable').checked ? 'On' : 'Off']
-        ], document.getElementById('debugEnable').checked ? 'warn' : 'ok'),
+        ], document.getElementById('debugEnable').checked ? 'warn' : 'ok',
+            document.getElementById('debugEnable').checked ? 'Debug logging is on: logs grow fast. Turn it off for field use.' : 'Normal logging'),
         ovCard('ntrip', 'NTRIP server', [
             ['Server', ovText('ipServer') ? ovText('ipServer') + ':' + ovText('portServer') : ''],
             ['Mount point', ovText('mountPoint')]
-        ], ovText('ipServer') ? 'ok' : 'warn'),
+        ], ovText('ipServer') ? 'ok' : 'warn',
+            ovText('ipServer') ? 'NTRIP server is set' : 'No NTRIP server address set'),
         ovCard('ftp', 'FTP upload', [
             ['Upload', document.getElementById('ftpUploadEnable').checked ? 'On' : 'Off'],
             ['Server', ovText('ftpIp')]
-        ], document.getElementById('ftpUploadEnable').checked ? 'ok' : 'warn'),
+        ], document.getElementById('ftpUploadEnable').checked ? 'ok' : 'warn',
+            document.getElementById('ftpUploadEnable').checked ? 'FTP upload is on' : 'FTP upload is off: data stays on the device'),
         ovCard('measure', 'Measurement', [
             ['Rover ID', ovText('roverID')],
             burst ? null : ['Scan interval', ovSelText('scanInterval')],
             ['Temperature correction', document.getElementById('tempEnable').checked ? 'On' : 'Off']
-        ], ovText('roverID') ? 'ok' : 'warn'),
+        ], ovText('roverID') ? 'ok' : 'warn',
+            ovText('roverID') ? 'Rover ID is set' : 'No rover ID set'),
         ovCard('data', 'Data & reporting', [
             ['Deviation unit', ovSelText('deviationUnit')],
             ['Base reading', ovSelText('baseReading')]
-        ], 'ok'),
+        ], 'ok', 'Settings OK'),
         ovCard('eth', 'Ethernet', [
             ['IP address', ovText('ipSettingAddress')],
             ['Gateway', ovText('ipSettingGateway') || 'none']
-        ], 'ok'),
+        ], 'ok', 'Ethernet address is set'),
         ovCard('hotspot', 'Wi-Fi hotspot', [
             ['Name', ovText('hotspotSsid')]
-        ], 'ok'),
+        ], 'ok', 'Hotspot is set'),
         ovCard('wifi', 'Wi-Fi internet', [
             ['Network', ovText('wifiCurrent')]
-        ], /none/.test(ovText('wifiCurrent')) ? 'off' : 'ok'),
+        ], /none/.test(ovText('wifiCurrent')) ? 'off' : 'ok',
+            /none/.test(ovText('wifiCurrent')) ? 'Not connected to a Wi-Fi network' : 'Connected to Wi-Fi'),
         ovCard('update', 'Software update', [
             ['Installed', ovText('otaVersion')],
             ['Status', otaState]
-        ], /ROLLBACK|ERROR|FAIL/i.test(otaState) ? 'bad' : 'ok')
+        ], /ROLLBACK|ERROR|FAIL/i.test(otaState) ? 'bad' : 'ok',
+            /ROLLBACK|ERROR|FAIL/i.test(otaState) ? 'Last update failed: open Software Update' : 'Software update OK')
     ];
     cards.forEach(c => {
         if (c)
