@@ -1279,13 +1279,15 @@ void handle_post(socket_t client_sock, const char *path, char *body) {
         write_log("Wi-Fi hotspot password changed from the web UI");
     } else if (strcmp(path, "/update_request") == 0) {
         /*
-         * OTA: "action=check" or "action=install". Only these two words are
+         * OTA: "action=check", "action=install" or "action=install_file"
+         * (install the files sent to /upload_update). Only these words are
          * written to update_request.txt; gnss-updater-request.path (root) starts
          * /opt/gnss-update/gnss-updater, which accepts nothing else.
          */
         char act[32] = {0};
         form_value(decoded, "action", act, sizeof(act));
-        if (strcmp(act, "check") != 0 && strcmp(act, "install") != 0) {
+        if (strcmp(act, "check") != 0 && strcmp(act, "install") != 0
+                && strcmp(act, "install_file") != 0) {
             const char *resp = "HTTP/1.1 400 Bad Request\r\nContent-Type: text/plain\r\n\r\nUnknown update action";
             send(client_sock, resp, (int)strlen(resp), 0);
             return;
@@ -1300,6 +1302,7 @@ void handle_post(socket_t client_sock, const char *path, char *body) {
         fprintf(fp, "action=%s\n", act);
         fclose(fp);
         write_log(strcmp(act, "install") == 0 ? "Software update: install requested from the web UI"
+                  : strcmp(act, "install_file") == 0 ? "Software update: install from uploaded files requested from the web UI"
                                               : "Software update: check requested from the web UI");
     } else if (strcmp(path, "/save_serial") == 0) {
         // ---- WRITE-ONCE CHECK: If serial already exists and is valid, REJECT ----
@@ -1351,6 +1354,125 @@ void handle_post(socket_t client_sock, const char *path, char *body) {
 
 
 // Handle a connected client (single request-response)
+/* ---- OTA "Install from files" (when the update server cannot be reached) ----
+ * POST /upload_update?file=<name>   body = the raw file, Content-Length required.
+ * Only the 3 files of one release are accepted: manifest.txt, manifest.txt.sig and
+ * gnss_update_<version>.tar.gz. They are streamed to gnss/config/ota_upload/
+ * (written as <name>.part, renamed when complete). NOTHING is installed here: the
+ * root updater checks the signature, version and checksum when the page then
+ * sends action=install_file to /update_request. */
+#define OTA_UPLOAD_DIR CONFIG_DIR "ota_upload/"
+#define OTA_UPLOAD_MAX (64L * 1024 * 1024)
+
+static int ota_upload_name_ok(const char *n, long *max) {
+    size_t len = strlen(n);
+    if (strcmp(n, "manifest.txt") == 0 || strcmp(n, "manifest.txt.sig") == 0) {
+        *max = 65536;
+        return 1;
+    }
+    if (len > 19 && len < 64 && strncmp(n, "gnss_update_", 12) == 0
+            && strcmp(n + len - 7, ".tar.gz") == 0) {
+        for (size_t i = 12; i < len - 7; i++)
+            if (!isdigit((unsigned char)n[i]) && n[i] != '.') return 0;
+        *max = OTA_UPLOAD_MAX;
+        return 1;
+    }
+    return 0;
+}
+
+static void send_text_status(socket_t s, const char *status, const char *msg) {
+    char resp[600];
+    int n = snprintf(resp, sizeof(resp),
+                     "HTTP/1.1 %s\r\nContent-Type: text/plain\r\nCache-Control: no-store\r\n"
+                     "Content-Length: %lu\r\n\r\n%s", status, (unsigned long)strlen(msg), msg);
+    if (n > 0) send_all(s, resp, (size_t)(n < (int)sizeof(resp) ? n : (int)sizeof(resp) - 1));
+}
+
+/* read and throw away up to max_bytes of a refused body, so the browser gets the
+   answer (closing with unread data makes the browser see "connection reset") */
+static void drain_body(socket_t s, long n, long max_bytes) {
+    char tmp[4096];
+    if (n > max_bytes) n = max_bytes;
+    while (n > 0) {
+        int r = recv(s, tmp, (int)(n > (long)sizeof(tmp) ? (long)sizeof(tmp) : n), 0);
+        if (r <= 0) break;
+        n -= r;
+    }
+}
+
+void handle_upload(socket_t s, const char *path, char *buffer, int bytes_received) {
+    char name[80] = {0}, part[200], final_name[200], msg[200];
+    long max = 0;
+    const char *q = strstr(path, "?file=");
+    if (q) snprintf(name, sizeof(name), "%s", q + 6);
+    char *amp = strchr(name, '&');
+    if (amp) *amp = '\0';
+    if (!ota_upload_name_ok(name, &max)) {
+        send_text_status(s, "400 Bad Request", "This file name is not allowed");
+        return;
+    }
+    const char *cl = find_header(buffer, "Content-Length");
+    long len = cl ? atol(cl) : -1;
+    if (len <= 0 || len > max) {
+        if (max >= 1048576) snprintf(msg, sizeof(msg), "%s is empty or too big (max %ld MB)", name, max / 1048576);
+        else                snprintf(msg, sizeof(msg), "%s is empty or too big (max %ld KB)", name, max / 1024);
+        if (len > 0) drain_body(s, len, 2L * 1048576);
+        send_text_status(s, "413 Payload Too Large", msg);
+        return;
+    }
+    char *body = strstr(buffer, "\r\n\r\n");
+    if (!body) {
+        send_text_status(s, "400 Bad Request", "Incomplete request");
+        return;
+    }
+    body += 4;
+    long have = bytes_received - (long)(body - buffer);
+    if (have > len) have = len;
+
+    ensure_dir(OTA_UPLOAD_DIR);
+    snprintf(final_name, sizeof(final_name), OTA_UPLOAD_DIR "%s", name);
+    snprintf(part, sizeof(part), "%s.part", final_name);
+    FILE *fp = fopen(part, "wb");
+    if (!fp) {
+        send_text_status(s, "500 Internal Server Error", "Cannot write the file on the device");
+        return;
+    }
+    long got = 0;
+    int ok = 1;
+    if (have > 0) {
+        if (fwrite(body, 1, (size_t)have, fp) != (size_t)have) ok = 0;
+        got = have;
+    }
+    char chunk[16384];
+    while (ok && got < len) {
+        long want = len - got;
+        if (want > (long)sizeof(chunk)) want = (long)sizeof(chunk);
+        int r = recv(s, chunk, (int)want, 0);
+        if (r <= 0) break;                                    /* closed or 10 s silence */
+        if (fwrite(chunk, 1, (size_t)r, fp) != (size_t)r) ok = 0;   /* disk full */
+        got += r;
+    }
+    if (fclose(fp) != 0) ok = 0;
+    if (!ok || got != len) {
+        remove(part);
+        snprintf(msg, sizeof(msg), ok ? "Upload of %s incomplete (%ld of %ld bytes)"
+                                       : "Cannot save %s on the device (disk full?) (%ld of %ld bytes)", name, got, len);
+        write_log(msg);
+        send_text_status(s, ok ? "400 Bad Request" : "507 Insufficient Storage", msg);
+        return;
+    }
+    remove(final_name);                     /* rename() does not replace on Windows */
+    if (rename(part, final_name) != 0) {
+        remove(part);
+        send_text_status(s, "500 Internal Server Error", "Cannot save the file on the device");
+        return;
+    }
+    snprintf(msg, sizeof(msg), "Software update: file %s uploaded from the web UI (%ld bytes)", name, len);
+    write_log(msg);
+    snprintf(msg, sizeof(msg), "OK %ld bytes", len);
+    send_text_status(s, "200 OK", msg);
+}
+
 void handle_client(socket_t client_sock) {
     char buffer[BUFFER_SIZE];
     int bytes_received = recv_request_head(client_sock, buffer, (int)sizeof(buffer));
@@ -1420,6 +1542,22 @@ void handle_client(socket_t client_sock) {
                  "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nCache-Control: no-store\r\nContent-Length: %d\r\n\r\n", olen);
         send(client_sock, header, (int)strlen(header), 0);
         send(client_sock, out, olen, 0);
+
+    } else if (strncmp(buffer + 4, "/pc_link_status", 15) == 0) {
+        /* PC (GNSS_NTRIP) mode: connection status written by the Java program (no secrets in it). */
+        size_t len;
+        char *data = read_file_to_buffer(CONFIG_DIR "pc_link_status.txt", &len);
+        if (!data) {
+            const char *resp = "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nCache-Control: no-store\r\nContent-Length: 10\r\n\r\nstate=off\n";
+            send(client_sock, resp, (int)strlen(resp), 0);
+        } else {
+            char header[256];
+            snprintf(header, sizeof(header),
+                     "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nCache-Control: no-store\r\nContent-Length: %zu\r\n\r\n", len);
+            send(client_sock, header, (int)strlen(header), 0);
+            send(client_sock, data, (int)len, 0);
+            free(data);
+        }
 
     } else if (strncmp(buffer + 4, "/update_status", 14) == 0) {
         /* OTA status written by the root updater (no secrets in it). */
@@ -1555,6 +1693,12 @@ else {
 }    else if (strncmp(buffer, "POST ", 5) == 0) {
         char path[256];
         sscanf(buffer + 5, "%255s", path);
+
+        if (strncmp(path, "/upload_update?", 15) == 0) {     /* streamed, not limited to 4 KB */
+            handle_upload(client_sock, path, buffer, bytes_received);
+            close_socket(client_sock);
+            return;
+        }
 
         // Check auth for admin-only POST endpoints
         if (strcmp(path, "/save_serial") == 0) {

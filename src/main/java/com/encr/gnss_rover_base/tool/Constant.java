@@ -8,7 +8,7 @@ public class Constant {
 
     public static boolean DEBUG = true;
 
-    public static final String VERSION = "1.9.0";
+    public static final String VERSION = "1.9.6";
 
     public static final int FTP_TIMEOUT = 5 * 60 * 1000;
     public static final int MAX_VALID_DATA_NOT_REC_COUNT = 1 * 60 * 60;
@@ -45,6 +45,7 @@ public class Constant {
     public static final String KEY_debugEnable = "debugEnable";
 
     public static final String KEY_deviceType = "deviceType";
+    public static final String KEY_pcPort = "pcPort";          // PC (GNSS_NTRIP) mode TCP port, 5000-5099
     public static final String KEY_coordinateMode = "coordinateMode";
     public static final String KEY_lat = "lat";
     public static final String KEY_lon = "lon";

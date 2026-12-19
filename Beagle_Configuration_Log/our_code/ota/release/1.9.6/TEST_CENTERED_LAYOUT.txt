@@ -1,0 +1,19 @@
+RELEASE 1.9.6 - WHOLE PAGE CENTERED ON WIDE SCREENS  (full release: jar ui server)
+=============================================================================
+What changed: only ui/style.css (+ Java VERSION 1.9.6, shown on the login page).
+  - Menu + content are one frame, max 1164 px wide, centered with equal
+    light-grey space left and right.
+  - A narrower window loses the grey space first; 900-1164 px fills the window.
+  - Under 900 px (phone / tablet): unchanged (menu button + slide-out menu).
+  Includes 1.9.5 (TRANSPARENT name) if 1.9.5 was not installed yet.
+
+INSTALL ON THE BENCH BOARD (either way; avoid 15:40-16:20)
+  A) Install from files: http://192.168.10.100:8080 , Ctrl+F5, Settings >
+     Software Update > "Install from files": the 3 files of release\1.9.6\pilot\
+     (Ctrl+click), Upload and install, OK.
+  B) FTP up: FileZilla 3 files -> /gnss_update/pilot/ (delete the old .tar.gz),
+     Check now, Install now.
+  EXPECTED: green "Version 1.9.6 installed and working". Ctrl+F5: login page
+  shows v1.9.6. On a wide monitor the page sits in the middle; make the window
+  narrower and the side space disappears first. Check on your phone too.
+  When FTP is up and you are happy: promote 1.9.6 and upload release\1.9.6\stable\.

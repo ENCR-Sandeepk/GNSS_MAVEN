@@ -8,6 +8,8 @@
 #  gnss-updater update         check, then install if something staged
 #  gnss-updater boot           boot recovery (power cut / unconfirmed)
 #  gnss-updater status         show state
+#  gnss-updater request        handle a web UI button (check / install /
+#                              install_file = files uploaded in the web UI)
 #
 #  Files:  /etc/gnss-update/server.conf   FTP server (root only)
 #          /etc/gnss-update/device.conf   channel=stable|pilot
@@ -17,7 +19,9 @@
 umask 022
 export LC_ALL=C PATH=/usr/sbin:/usr/bin:/sbin:/bin
 
-UPDATER_VERSION=2                   # 2: progress + result messages for the web UI
+UPDATER_VERSION=3                   # 2: progress + result messages for the web UI
+                                    # 3: install from files uploaded in the web UI (FTP server down);
+                                    #    update server needed after an install only if it answered before
 CONF_DIR=/etc/gnss-update
 LIB=/var/lib/gnss-update
 STAGE=$LIB/staging
@@ -59,6 +63,7 @@ publish_status() {   # publish_status [override-state]
         echo "last_check=$(st_get last_check)"
         echo "last_result=$(st_get last_result)"
         echo "now=$(date +%s)"
+        echo "updater=$UPDATER_VERSION"
         cat "$OUTCOME" 2>/dev/null
         cat "$PROGRESS" 2>/dev/null
         true      # a missing outcome/progress file is normal - never discard the status
@@ -72,8 +77,13 @@ publish_status() {   # publish_status [override-state]
 RUN=""; RUN_AUTO=0; RUN_START=0; STEP=0; STEP_START=0
 DL_EST=20; PC_EST=5; WAIT_MAX=120; DLW=""
 step_info() {   # step_info N  ->  "pct_from pct_to est_sec max_sec name..."
-    local h=$((HEALTH_STABLE_SEC + 20))
-    case "$RUN:$1" in
+    local h=$((HEALTH_STABLE_SEC + 20)) k="$RUN:$1"
+    case "$k" in
+      file:1) echo "0 5 5 60 Reading the uploaded files"; return ;;
+      file:2) echo "5 25 5 60 Copying the uploaded package"; return ;;
+      file:*) k="install:$1" ;;     # steps 3-6 as a normal install
+    esac
+    case "$k" in
       check:1|install:1) [ $RUN = check ] && echo -n "0 10 " || echo -n "0 5 "
                          echo "5 80 Connecting to the update server" ;;
       check:2)    echo "10 85 $DL_EST $((DL_EST * 3 + 60)) Downloading the new version" ;;
@@ -88,7 +98,7 @@ step_info() {   # step_info N  ->  "pct_from pct_to est_sec max_sec name..."
       *)          echo "0 100 0 0 Working" ;;
     esac
 }
-run_steps() { case "$RUN" in check) echo 3;; install) echo 6;; rollback) echo 2;; *) echo 1;; esac; }
+run_steps() { case "$RUN" in check) echo 3;; install|file) echo 6;; rollback) echo 2;; *) echo 1;; esac; }
 clean_text() { printf '%s' "$1" | tr -d '\r\n' | cut -c1-400; }
 
 prog() {   # prog STEP "detail" [detail_pct 0-100]   (no-op outside a run)
@@ -243,7 +253,7 @@ report() {    # report RESULT VERSION DETAIL   (only on events)
 svc_restarts() { systemctl show -p NRestarts --value "$1" 2>/dev/null; }
 HEALTH_REASON=""   # plain-language reason of the last failed health check (for the web UI)
 hfail() { HEALTH_REASON=$2; log "health: $1"; return 1; }
-health_check() {   # health_check AP_WAS_UP HB_WAS_UP   (progress: current RUN/STEP)
+health_check() {   # health_check AP_WAS_UP HB_WAS_UP [FTP_WAS_UP]   (progress: current RUN/STEP)
     local r0 g0 t
     HEALTH_REASON=""
     log "health: waiting ${HEALTH_STABLE_SEC}s for services to stay up"
@@ -268,9 +278,14 @@ health_check() {   # health_check AP_WAS_UP HB_WAS_UP   (progress: current RUN/S
     if [ "$2" = "1" ]; then
         fresh "$HEARTBEAT" 90 || { hfail "Java heartbeat missing/old (program hung?)" "the GNSS program stopped responding"; return 1; }
     fi
-    local i ok=0
-    for i in 1 2 3; do ftp_ok && { ok=1; break; }; sleep 20; done
-    [ $ok = 1 ] || { hfail "update FTP server not reachable" "the update server could not be reached afterwards"; return 1; }
+    # update server: only required if it answered before the install (empty = old backup = required)
+    if [ "${3:-1}" != 0 ]; then
+        local i ok=0
+        for i in 1 2 3; do ftp_ok && { ok=1; break; }; sleep 20; done
+        [ $ok = 1 ] || { hfail "update FTP server not reachable" "the update server could not be reached afterwards"; return 1; }
+    else
+        log "health: update server not checked (it was not reachable before the install)"
+    fi
     log "health: OK"
     return 0
 }
@@ -328,6 +343,51 @@ put_file() {
         && mv -f "$dst.gnss-new" "$dst"
 }
 
+# ---------------- MANIFEST CHECKS (server download and uploaded files) ----
+# check_manifest DIR MODE    DIR has manifest.txt + manifest.txt.sig, MODE server|file
+#   sets MVER PKG PSHA PSIZE;  returns 0 = go on, 1 = nothing to do, 3 = refused
+#   (1 and 3 have set the message for the web UI)
+#   server: the manifest channel must be the device channel.
+#   file:   a pilot or a stable release is accepted; a package that changes Linux
+#           settings still needs pilot_passed=yes unless this device is on pilot.
+MVER=""; PKG=""; PSHA=""; PSIZE=""
+check_manifest() {
+    local d=$1 mode=$2 m=$1/manifest.txt ch mch inst src lp NC="Nothing was changed."
+    ch=$(conf_get $CONF_DIR/device.conf channel); ch=${ch:-stable}
+    inst=$(st_get installed_version)
+    if [ "$mode" = server ]; then src="on the update server"; lp=check; else src="in the uploaded files"; lp=file; fi
+    openssl dgst -sha256 -verify "$PUBKEY" -signature "$d/manifest.txt.sig" "$m" >/dev/null 2>&1 || {
+        log "$lp: SIGNATURE INVALID - ignored"
+        outcome error "The update $src is NOT signed with the company key and was ignored for safety. $NC"; return 3; }
+    MVER=$(conf_get "$m" version); PKG=$(conf_get "$m" package)
+    PSHA=$(conf_get "$m" sha256);  PSIZE=$(conf_get "$m" size); mch=$(conf_get "$m" channel)
+    local BAD="The version list $src is invalid and was ignored. $NC"
+    if [ "$mode" = server ]; then
+        [ "$mch" = "$ch" ] || { log "$lp: manifest channel mismatch"; outcome error "$BAD"; return 3; }
+    else
+        case "$mch" in stable|pilot) ;; *) log "$lp: bad channel in manifest"; outcome error "$BAD"; return 3;; esac
+    fi
+    echo "$MVER" | grep -Eq '^[0-9]+(\.[0-9]+){1,3}$' || { log "$lp: bad version"; outcome error "$BAD"; return 3; }
+    echo "$PKG" | grep -Eq '^[A-Za-z0-9._-]+\.tar\.gz$' || { log "$lp: bad package name"; outcome error "$BAD"; return 3; }
+    if ! ver_gt "$MVER" "$inst"; then
+        if [ "$mode" = server ]; then log "check: up to date ($inst)"
+            outcome ok "Up to date. Version $inst is the newest version."; return 1; fi
+        log "file: $MVER is not newer than $inst - refused"
+        outcome error "Version $MVER is not newer than the installed version $inst, so it was not installed. $NC"; return 3
+    fi
+    if grep -qx "$MVER" "$LIB/bad_versions" 2>/dev/null; then log "$lp: $MVER failed before - skipped"
+        outcome error "Version $MVER failed before on this device and is skipped. A newer version is needed."
+        [ "$mode" = server ] && return 1; return 3; fi
+    if [ "$(conf_get "$m" min_updater)" ] && [ "$(conf_get "$m" min_updater)" -gt "$UPDATER_VERSION" ]; then
+        log "$lp: needs updater $(conf_get "$m" min_updater)"
+        outcome error "Version $MVER needs a newer updater on this device. $NC"; return 3; fi
+    if [ "$(conf_get "$m" has_linux)" = yes ] && [ "$ch" != pilot ] && [ "$(conf_get "$m" pilot_passed)" != yes ]; then
+        log "$lp: Linux package $MVER not passed pilot - REFUSED on $ch"
+        outcome error "Version $MVER changes Linux settings and has not passed pilot testing yet, so it is not allowed on this device (channel $ch). $NC"; return 3; fi
+    echo "$PSIZE" | grep -Eq '^[0-9]+$' || { log "$lp: bad size in manifest"; outcome error "$BAD"; return 3; }
+    return 0
+}
+
 # ---------------- CHECK ----------------------------------------------
 cmd_check() {
     local ch inst m mver pkg psha psize free need rc srv=""
@@ -344,31 +404,15 @@ cmd_check() {
         log "check: cannot download $ch/manifest.txt (curl $rc)"; outcome error "$(ftp_fail_msg $rc "$ch") $NC"; return 2; }
     ftp_get "$ch/manifest.txt.sig" "$STAGE.new/manifest.txt.sig" 60 || { rc=$?
         log "check: cannot download signature (curl $rc)"; outcome error "$(ftp_fail_msg $rc "$ch") (signature file) $NC"; return 2; }
-    openssl dgst -sha256 -verify "$PUBKEY" -signature "$STAGE.new/manifest.txt.sig" \
-        "$STAGE.new/manifest.txt" >/dev/null 2>&1 || { log "check: SIGNATURE INVALID - ignored"
-        outcome error "The update on the server is NOT signed with the company key and was ignored for safety. $NC"; return 3; }
+    check_manifest "$STAGE.new" server; rc=$?
+    [ $rc = 1 ] && { rm -rf "$STAGE.new"; return 0; }
+    [ $rc = 0 ] || return 3
     m=$STAGE.new/manifest.txt
-    mver=$(conf_get "$m" version); pkg=$(conf_get "$m" package)
-    psha=$(conf_get "$m" sha256);  psize=$(conf_get "$m" size)
-    local BAD="The version list on the update server is invalid and was ignored. $NC"
-    [ "$(conf_get "$m" channel)" = "$ch" ] || { log "check: manifest channel mismatch"; outcome error "$BAD"; return 3; }
-    echo "$mver" | grep -Eq '^[0-9]+(\.[0-9]+){1,3}$' || { log "check: bad version"; outcome error "$BAD"; return 3; }
-    echo "$pkg" | grep -Eq '^[A-Za-z0-9._-]+\.tar\.gz$' || { log "check: bad package name"; outcome error "$BAD"; return 3; }
-    if ! ver_gt "$mver" "$inst"; then log "check: up to date ($inst)"; rm -rf "$STAGE.new"
-        outcome ok "Up to date. Version $inst is the newest version."; return 0; fi
-    if grep -qx "$mver" "$LIB/bad_versions" 2>/dev/null; then log "check: $mver failed before - skipped"; rm -rf "$STAGE.new"
-        outcome error "Version $mver failed before on this device and is skipped. A newer version is needed."; return 0; fi
-    if [ "$(conf_get "$m" min_updater)" ] && [ "$(conf_get "$m" min_updater)" -gt "$UPDATER_VERSION" ]; then
-        log "check: needs updater $(conf_get "$m" min_updater)"
-        outcome error "Version $mver needs a newer updater on this device. $NC"; return 3; fi
-    if [ "$(conf_get "$m" has_linux)" = yes ] && [ "$ch" = stable ] && [ "$(conf_get "$m" pilot_passed)" != yes ]; then
-        log "check: Linux package $mver not passed pilot - REFUSED on stable"
-        outcome error "Version $mver changes Linux settings and has not passed pilot testing yet, so it is not allowed on this device (channel stable). $NC"; return 3; fi
+    mver=$MVER; pkg=$PKG; psha=$PSHA; psize=$PSIZE
     if [ "$(st_get staged_version)" = "$mver" ] && [ -d "$STAGE" ]; then
         log "check: $mver already staged"; rm -rf "$STAGE.new"
         outcome info "Version $mver is downloaded and checked. Press Install now to install it."; return 0; fi
 
-    echo "$psize" | grep -Eq '^[0-9]+$' || { log "check: bad size in manifest"; outcome error "$BAD"; return 3; }
     free=$(df -Pk "$LIB" | awk 'NR==2{print $4}')     # KB, integer
     need=$(( psize / 1024 * 4 + 102400 ))
     [ "$free" -gt "$need" ] || { log "check: not enough disk space"
@@ -460,19 +504,23 @@ backup_parts() {   # backup_parts PKGDIR BKDIR   (nothing on the system changes)
 }
 
 cmd_install() {
-    local ver d bk ap=0 hb=0 changed_jar=0 changed_srv=0 from
+    local ver d bk ap=0 hb=0 fw=1 changed_jar=0 changed_srv=0 from
     [ "$(st_get state)" = STAGED ] || { log "install: nothing staged"; outcome info "Nothing to install. Press Check now first."; return 0; }
     ver=$(st_get staged_version); d=$STAGE/pkg; from=$(st_get installed_version)
     case "$(date +%H%M)" in 15[4-5]?|160?|161?) log "install: daily-reboot window (15:40-16:20) - later"
         outcome error "Updates are not installed between 15:40 and 16:20 (daily restart of the device). Version $ver stays downloaded - try again after 16:20."
         return 4;; esac
     ftp_init
+    prog 5 "Checking the connection to the update server"
+    fw=0; ftp_ok && fw=1
+    [ $fw = 1 ] || log "install: update server not reachable now - not required after the install"
     touch "$BUSY"
     ip link show ap0 >/dev/null 2>&1 && ap=1
     bk=$BACKUP/${from}_to_$ver
     rm -rf "$bk"; mkdir -p "$bk"; : > "$bk/list"
     hb=0; fresh "$HEARTBEAT" 90 && hb=1
     echo "$ap" > "$bk/ap_was_up"; echo "$hb" > "$bk/hb_was_up"; echo "$from" > "$bk/from_version"
+    echo "$fw" > "$bk/ftp_was_up"
 
     prog 5 "Making a backup of version $from"
     log "install: $ver - backup"
@@ -492,7 +540,7 @@ cmd_install() {
     st_set boot_tries 0
 
     prog 6 "Checking version $ver"
-    if health_check "$ap" "$hb"; then
+    if health_check "$ap" "$hb" "$fw"; then
         st_set installed_version "$ver"; st_set state IDLE; st_set staged_version ""
         rm -rf "$STAGE"; prune_backups
         log "install: $ver INSTALLED OK"
@@ -558,7 +606,7 @@ rollback() {   # rollback VER BKDIR REASON
     echo "$ver" >> "$LIB/bad_versions"
     st_set state IDLE; st_set staged_version ""; rm -rf "$STAGE"
     prog 2 "Checking version $prev"
-    if health_check "$(cat "$bk/ap_was_up" 2>/dev/null)" "$(cat "$bk/hb_was_up" 2>/dev/null)"; then
+    if health_check "$(cat "$bk/ap_was_up" 2>/dev/null)" "$(cat "$bk/hb_was_up" 2>/dev/null)" "$(cat "$bk/ftp_was_up" 2>/dev/null)"; then
         log "rollback: old version running OK"; report ROLLED_BACK "$ver" "$why"
         outcome error "Update to version $ver failed ($why). Version $prev was restored and is working. Version $ver will not be tried again."
     else
@@ -586,7 +634,7 @@ cmd_boot() {
         log "boot: confirming $ver (try $tries)"
         run_begin install; STEP=5
         prog 6 "The device restarted during the check - checking version $ver again"
-        if health_check "$(cat "$bk/ap_was_up" 2>/dev/null)" "$(cat "$bk/hb_was_up" 2>/dev/null)"; then
+        if health_check "$(cat "$bk/ap_was_up" 2>/dev/null)" "$(cat "$bk/hb_was_up" 2>/dev/null)" "$(cat "$bk/ftp_was_up" 2>/dev/null)"; then
             st_set installed_version "$ver"; st_set state IDLE; st_set staged_version ""; rm -rf "$STAGE"
             log "boot: $ver confirmed"; report OK "$ver" "confirmed after reboot"
             outcome ok "Version $ver installed and working (confirmed after a restart of the device)."
@@ -614,6 +662,14 @@ cmd_update() {
     [ "$(st_get state)" = STAGED ] || { run_end; return $rc; }
 
     maxwait=10800; [ "$how" = "--manual" ] && maxwait=120
+    wait_and_install "$how" "$maxwait"; rc=$?
+    run_end
+    return $rc
+}
+
+# wait_and_install HOW MAXWAIT   (something is STAGED): network time, safe point, install
+wait_and_install() {
+    local how=$1 maxwait=$2 rc staged_at t
     STATE_OVR=WAITING
     # wait for network time (board has no RTC) - max 5 min
     t=0
@@ -643,8 +699,64 @@ cmd_update() {
     [ $t -ge $maxwait ] && log "update: no safe point in time - installing anyway"
     STATE_OVR=""
     cmd_install; rc=$?
-    run_end
     return $rc
+}
+
+# ---------------- INSTALL FROM UPLOADED FILES (update server down) ---
+# The web page stores manifest.txt, manifest.txt.sig and the package in
+# $UPLOAD_DIR (written by the web server: NOT trusted). The files are copied to
+# root-only folders first and checked exactly like a download: company
+# signature, version, checksum, pre-check. Then the normal install (backup,
+# health check, automatic rollback). See check_manifest for the channel rule.
+UPLOAD_DIR=$HOME_DIR/gnss/config/ota_upload
+up_clear() { [ -d "$UPLOAD_DIR" ] && [ ! -L "$UPLOAD_DIR" ] && find "$UPLOAD_DIR" -mindepth 1 -maxdepth 1 -delete 2>/dev/null; true; }
+up_copy() {   # up_copy NAME DEST MAXBYTES  -> 0 ok, 1 missing / not a plain file, 2 too big
+    local f=$UPLOAD_DIR/$1
+    [ ! -L "$UPLOAD_DIR" ] && [ -f "$f" ] && [ ! -L "$f" ] || return 1
+    [ "$(stat -c %s "$f")" -le "$3" ] || return 2
+    cp -- "$f" "$2"
+}
+cmd_install_file() {
+    local w=$LIB/upload m rc free need srv="" NC="Nothing was changed."
+    log "file: install from uploaded files"
+    prog 1 "Reading the uploaded files"
+    rm -rf "$w" "$STAGE.new"; mkdir -p "$w" "$STAGE.new"; chmod 700 "$w"
+    if ! up_copy manifest.txt "$STAGE.new/manifest.txt" 65536 || ! up_copy manifest.txt.sig "$STAGE.new/manifest.txt.sig" 65536; then
+        log "file: manifest.txt / manifest.txt.sig missing"; up_clear; rm -rf "$w" "$STAGE.new"
+        outcome error "The uploaded files are incomplete (manifest.txt or manifest.txt.sig is missing). Please upload the 3 files of one release folder again. $NC"
+        return 3; fi
+    m=$STAGE.new/manifest.txt
+    check_manifest "$STAGE.new" file || { up_clear; rm -rf "$w" "$STAGE.new"; return 3; }
+    free=$(df -Pk "$LIB" | awk 'NR==2{print $4}')
+    need=$(( PSIZE / 1024 * 4 + 102400 ))
+    [ "$free" -gt "$need" ] || { log "file: not enough disk space"; up_clear; rm -rf "$w" "$STAGE.new"
+        outcome error "Not enough free space on the device for version $MVER (needs $((need / 1024)) MB, free $((free / 1024)) MB). $NC"; return 3; }
+
+    prog 2 "Version $MVER: copying the uploaded package ($(fmt_bytes "$PSIZE"))" 0
+    up_copy "$PKG" "$w/$PKG" "$PSIZE"; rc=$?
+    up_clear
+    [ $rc = 0 ] || { log "file: package $PKG missing or too big (rc $rc)"; rm -rf "$w" "$STAGE.new"
+        outcome error "The package file $PKG named in manifest.txt was not uploaded or has the wrong size. Please upload the 3 files of one release folder again. $NC"
+        return 3; }
+    if [ "$(stat -c %s "$w/$PKG")" != "$PSIZE" ] || [ "$(sha256sum "$w/$PKG" | cut -d' ' -f1)" != "$PSHA" ]; then
+        log "file: package size/sha256 does not match the manifest"; rm -rf "$w" "$STAGE.new"
+        outcome error "The uploaded package of version $MVER is damaged or does not belong to this manifest.txt. Please upload the 3 files again. $NC"
+        return 3; fi
+    prog 2 "Version $MVER: $(fmt_bytes "$PSIZE") copied and checked" 100
+
+    tar -tzf "$w/$PKG" 2>/dev/null | grep -q 'server/server\.c$' && { PC_EST=45; srv=", compiling the web server"; }
+    prog 3 "Version $MVER: checking files$srv"
+    if ! precheck "$m" "$w/$PKG"; then
+        rm -rf "$STAGE.new" "$w"
+        echo "$MVER" >> "$LIB/bad_versions"
+        report PRECHECK_FAILED "$MVER" "uploaded package rejected before install - nothing changed"
+        outcome error "Version $MVER was rejected before installing: $PRE_REASON. $NC This version will not be tried again."
+        return 3
+    fi
+    rm -rf "$STAGE"; mv "$STAGE.new" "$STAGE"; rm -rf "$w"
+    st_set staged_version "$MVER"; st_set state STAGED
+    log "file: $MVER STAGED from uploaded files"
+    return 10
 }
 
 # ---------------- UI request (gnss-updater-request.path) -------------
@@ -660,6 +772,13 @@ cmd_request() {
                run_begin check; STATE_OVR=CHECKING; publish_status
                cmd_check; STATE_OVR=""; run_end ;;
       install) log "UI: install requested"; cmd_update --manual; rc=$? ;;
+      install_file)
+               log "UI: install from uploaded files requested"
+               run_begin file; STATE_OVR=CHECKING; publish_status
+               ftp_init; cmd_install_file; rc=$?
+               STATE_OVR=""; publish_status
+               if [ $rc = 10 ]; then wait_and_install --manual 120; rc=$?; fi
+               run_end ;;
       *)       log "UI: ignored unknown request"; return 0 ;;
     esac
     drop_repeat_request "$act" "$t0"
@@ -705,7 +824,7 @@ if ! flock -n 9; then
     want_now=0
     [ "$1" = update ] && [ "$2" = "--manual" ] && want_now=1
     if [ "$1" = request ]; then
-        grep -q '^action=install' "$HOME_DIR/gnss/config/update_request.txt" 2>/dev/null && want_now=1
+        grep -qx 'action=install' "$HOME_DIR/gnss/config/update_request.txt" 2>/dev/null && want_now=1
         rm -f "$HOME_DIR/gnss/config/update_request.txt"
     fi
     if [ $want_now = 1 ] && grep -q '^state=WAITING' "$STATUS_DIR/status" 2>/dev/null; then

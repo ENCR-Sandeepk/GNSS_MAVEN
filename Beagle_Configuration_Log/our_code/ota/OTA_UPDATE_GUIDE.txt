@@ -39,6 +39,20 @@ WHEN DEVICES CHECK
   Never installs 15:40-16:20 (daily reboot at 16:06).
   Data logging stops ~1-3 min during an install.
 
+INSTALL FROM FILES  (FTP server down - updater 3 + UI 1.9.4 or newer)
+  Web UI > Settings > Software Update > card "Install from files":
+  choose the 3 files of ONE release folder at once (Ctrl+click):
+      gnss_update_X.Y.Z.tar.gz   manifest.txt   manifest.txt.sig
+  from release\X.Y.Z\pilot\ or release\X.Y.Z\stable\ , press Upload and install.
+  The same dialog shows the upload, then the normal install steps.
+  Same safety as a download: company signature, version must be newer than
+  the installed one, failed versions refused, checksum, pre-check (server.c
+  compiled), backup, health check, automatic rollback. A package with Linux
+  settings must have passed pilot unless the device is on pilot.
+  The update server is needed after an install only if it answered before it.
+  Max 64 MB. Files land in ~/gnss/config/ota_upload/ and are deleted after
+  every attempt. Details: OTA_HANDBOOK.txt chapter 3b.
+
 ---------------------------------------------------------------------
 A. ONE-TIME: SIGNING KEYS (PC, Git Bash)
 ---------------------------------------------------------------------

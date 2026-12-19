@@ -1,0 +1,90 @@
+OTA - INSTALL AN UPDATE FROM FILES SELECTED IN THE WEB PAGE (PROPOSAL)
+=====================================================================
+Written 2026-12-19. Status: PROPOSAL - no code changed yet.
+
+Goal (user): when the FTP server is down, choose the release files on the PC
+in the web page (Software Update) and install them on the device.
+
+
+1. HOW IT WOULD WORK FOR YOU
+----------------------------
+   Software Update > new box "Install from files (when the update server is
+   down)":
+     1. Choose the 3 files of ONE release folder, e.g. release\1.9.3\pilot\ :
+          gnss_update_1.9.3.tar.gz, manifest.txt, manifest.txt.sig
+        (you can select all 3 at once in the file dialog)
+     2. Press "Upload and install". A progress bar shows the upload (MB of MB),
+        then the SAME dialog as today: checking -> waiting for a safe moment
+        (max 2 min) -> backup -> install -> health check -> green result,
+        or automatic rollback with a red message.
+   Everything works over the hotspot or the LAN; no internet, no FTP needed.
+
+
+2. SAFETY - THE SAME RULES AS FROM FTP
+--------------------------------------
+   The uploaded files go through exactly the same checks as files from FTP:
+     - manifest signature must be valid with the company key (a file not
+       signed by you is refused, so nobody can install foreign software
+       even though the web login is only checked in the browser)
+     - package sha256 must match the manifest
+     - version must be higher than installed; failed versions are refused
+     - min_updater, disk space, pre-check (incl. compiling server.c)
+     - backup, health check, automatic rollback, failed-version list
+   Upload limits: only these 3 file names, max 64 MB, one upload at a time,
+   kept in one folder that is emptied after every attempt.
+
+
+3. WHAT HAS TO CHANGE
+---------------------
+   a) server.c - new route POST /upload_update?file=<name>
+      Today a request body is limited to 4 KB (BUFFER_SIZE). The new route
+      streams the body straight to gnss/config/ota_upload/<name> (any size up
+      to 64 MB), only the 3 allowed names, then the page asks the updater to
+      install (writes update_request.txt action=install_file).
+   b) gnss-updater.sh -> updater version 3
+      - new request "install_file": takes the 3 files from the upload folder
+        (copied into its own root-only folder first, symlinks refused), then
+        the normal check + install with progress.
+      - HEALTH CHECK FIX (needed, also good for normal updates): today the
+        health check after an install REQUIRES the FTP server to answer.
+        With FTP down every install would be rolled back. New rule: FTP must
+        answer afterwards only if it answered before the install.
+      - the report file: when FTP is down it stays on the device as
+        last_report.txt (as today); see Q4 for an optional report queue.
+   c) web page (app.js / index.html) - the new box with file picker and
+      upload progress; shown only when the device has updater 3 (older
+      devices show a note "needs updater 3").
+   d) Java program: no change.
+
+
+4. IMPORTANT: HOW THE NEW UPDATER GETS ONTO A DEVICE
+----------------------------------------------------
+   The updater itself is never changed by OTA (handbook chapter 1/8): it is
+   installed once over SSH with install_ota.sh. So:
+     - bench board: I install updater 3 over SSH (as done for updater 2).
+     - every other device: once, over SSH (guide 3 part "upgrade the
+       updater"), or later by FTP when it is back.
+   A device WITHOUT updater 3 cannot use the file upload. This also means:
+   while the FTP server is down, devices that only have updater 2 can only be
+   updated over SSH.
+
+
+5. QUESTIONS
+------------
+   Q1 Files from either release folder? Recommended: accept pilot OR stable
+      files (whatever you select); packages that change Linux settings still
+      need pilot_passed=yes unless the device itself is on pilot.
+   Q2 Is the signature check enough protection for the upload, or should the
+      upload also ask for a password? (The web login today is only checked
+      in the browser, not by the device.)
+   Q3 OK to install updater 3 on the bench board over SSH now, and on other
+      devices over SSH later?
+   Q4 Optional: when FTP is back, upload the reports that could not be sent
+      (report queue). Today a failed report is only kept as last_report.txt.
+
+   Order of work after approval:
+     1. page preview (mock) -> your approval
+     2. updater 3 + server.c route -> tests on this PC where possible, then
+        on the bench board (good package, bad signature, older version,
+        broken upload, FTP down during the health check)
+     3. full release with the page (>= 1.9.4) + updater 3 install steps.

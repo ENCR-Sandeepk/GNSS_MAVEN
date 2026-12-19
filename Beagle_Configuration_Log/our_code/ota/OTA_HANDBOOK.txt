@@ -256,6 +256,43 @@ Reports  (/gnss_update/reports/<serial>_<YYYYMMDD_HHMMSS>.txt)
   NOSERIAL-<mac> (the bench board: NOSERIAL-3408e184e8c3).
 
 -----------------------------------------------------------------------------
+3b. INSTALL FROM FILES - WHEN THE FTP SERVER IS DOWN  (updater 3, UI 1.9.4+)
+-----------------------------------------------------------------------------
+Use it when the update server cannot be reached (server down, no internet at
+the site) and you are connected to the device (LAN cable or its hotspot).
+
+On the PC: open the device page, Settings > Software Update, card
+"Install from files". Choose the 3 files of ONE release folder together
+(Ctrl+click): gnss_update_X.Y.Z.tar.gz, manifest.txt, manifest.txt.sig -
+from release\X.Y.Z\pilot\ or release\X.Y.Z\stable\. The page checks that
+the 3 files belong together and shows the version. Upload and install.
+
+What happens on the device:
+  1. The page sends each file to POST /upload_update?file=<name> (server.c).
+     Only these 3 names are accepted; the file is written to
+     ~/gnss/config/ota_upload/<name>.part and renamed when complete.
+     Max 64 MB for the package, 64 KB for the manifest files.
+  2. The page sends action=install_file to /update_request. The root updater
+     (gnss-updater request) copies the files to its own root-only folders,
+     deletes the upload folder content, and checks them exactly like a
+     download: company signature, version newer than installed, not in
+     bad_versions, min_updater, checksum + size, pre-check (server.c compiled).
+     Channel: a pilot or a stable release is accepted. A package with Linux
+     settings needs pilot_passed=yes unless the device itself is on pilot.
+  3. Then the normal install: wait max 2 min for a safe moment, backup,
+     install, health check, automatic rollback, report (kept on the device
+     in /var/lib/gnss-update/last_report.txt if FTP is down).
+  Nothing in the uploaded files is trusted until the signature is checked: a
+  file not signed with update_priv.pem is refused, whoever uploads it.
+
+Health check change in updater 3: the update server must answer after an
+install ONLY if it answered just before it (remembered in the backup as
+ftp_was_up). Before updater 3 every install with FTP down was rolled back.
+Messages the user can see: "NOT signed with the company key", "is damaged or
+does not belong to this manifest.txt", "is not newer than the installed
+version", "The uploaded files are incomplete" - each ends "Nothing was changed".
+
+-----------------------------------------------------------------------------
 4. SAFETY: WHY A WRONG FILE CAN NEVER BE INSTALLED
 -----------------------------------------------------------------------------
   - manifest.txt is signed with keys\update_priv.pem (RSA-3072, SHA-256).
@@ -468,17 +505,20 @@ Install (or upgrade) - PC, cmd, in the OTA folder (board IP as needed):
   Field device: set the channel to stable:
     echo channel=stable | sudo tee /etc/gnss-update/device.conf
   Check:
-    sudo /opt/gnss-update/gnss-updater status     (shows updater=2)
+    sudo /opt/gnss-update/gnss-updater status     (shows updater=3)
 
 Before upgrading the updater make a copy:
     sudo cp -a /opt/gnss-update/gnss-updater /opt/gnss-update/gnss-updater.bak
-(The bench board has gnss-updater.v1_bak_20261218 = old updater 1.)
+(The bench board has gnss-updater.v1_bak_20261218 = old updater 1 and
+ gnss-updater.v2_bak_20261219 = updater 2.)
+Upgrading a device from updater 2 to 3: copy the files and re-run
+install_ota.sh as above - it keeps the FTP password, channel and state.
 
 Remove:  sudo bash ~/ota/undo_ota.sh   (program files stay; --purge also
          deletes /var/lib/gnss-update with backups and log)
 
 Updater version vs program version
-  UPDATER_VERSION (now 2) is inside gnss-updater.sh. If a future package
+  UPDATER_VERSION (now 3) is inside gnss-updater.sh. If a future package
   needs a newer updater, raise UPDATER_VERSION, install the new updater on
   all devices first, and set min_updater in the manifest (make_release.sh
   writes min_updater=1 at the moment - change it there for that release).

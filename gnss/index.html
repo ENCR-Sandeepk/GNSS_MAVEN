@@ -86,9 +86,9 @@
 
                 <form id="mainConfigForm">
                 <section class="view" data-view="receiver" data-title="Receiver" data-save="config">
-                    <div class="view-head"><h2>Receiver</h2><p>Choose what this device does: base station, rover, or stopped.</p></div>
+                    <div class="view-head"><h2>Receiver</h2><p>Choose what this device does: base station, rover, TRANSPARENT mode for GNSS_NTRIP, or stopped.</p></div>
                     <div class="card">
-                        <div class="card-head"><h3>Receiver type</h3><p class="card-desc">BASE sends corrections, ROVER measures movement, STOP pauses the receiver.</p></div>
+                        <div class="card-head"><h3>Receiver type</h3><p class="card-desc">BASE sends corrections, ROVER measures movement, TRANSPARENT lets the GNSS_NTRIP software on a PC do all the work, STOP pauses the receiver.</p></div>
                         <div class="card-body">
                     <div class="form-group">
                         <label>Receiver Type</label>
@@ -105,10 +105,46 @@
                                 <span class="label-text">ROVER</span>
                             </label>
                             <label class="radio-option" tabindex="0">
+                                <input type="radio" name="deviceType" value="pc" />
+                                <span class="circle" aria-hidden="true"></span>
+                                <span class="label-text">TRANSPARENT</span>
+                            </label>
+                            <label class="radio-option" tabindex="0">
                                 <input type="radio" name="deviceType" value="stop" />
                                 <span class="circle" aria-hidden="true"></span>
                                 <span class="label-text">STOP</span>
                             </label>
+                        </div>
+                    </div>
+
+                    <!-- PC (GNSS_NTRIP) mode: the device only gives GNSS_NTRIP a connection to the GNSS module -->
+                    <div id="pcSection" class="hidden">
+                        <div class="sub-title">PC connection (GNSS_NTRIP)</div>
+                        <p class="pc-intro">The device does no processing in this mode. The GNSS_NTRIP software on the PC connects
+                            to the device over the site network and does everything (corrections, averaging, results, upload).
+                            The same device can be used as a rover or as the base station in GNSS_NTRIP.</p>
+                        <div class="form-group">
+                            <label for="pcPort">PC connection port</label>
+                            <input type="number" id="pcPort" min="5000" max="5099" step="1" inputmode="numeric" placeholder="5000" />
+                            <small class="pc-small">Allowed 5000 - 5099. Other ports (for example 8080 for this web page) are used by the device.</small>
+                        </div>
+                        <div id="pcLinkStatus" class="pc-status wait" role="status">Checking the PC connection...</div>
+                        <div class="pc-help">
+                            <div class="pc-help-title">Settings to enter in GNSS_NTRIP</div>
+                            <div class="pc-help-grid">
+                                <div><b>As a rover</b><span>Add Rover</span></div>
+                                <div><span>IP address</span><b class="pcIpShow">-</b></div>
+                                <div><span>Port</span><b class="pcPortShow">5000</b></div>
+                                <div><span>Rover type</span><b>EGNSS-101</b></div>
+                            </div>
+                            <div class="pc-help-grid">
+                                <div><b>As the base</b><span>NTRIP Caster</span></div>
+                                <div><span>IP address</span><b class="pcIpShow">-</b></div>
+                                <div><span>Port</span><b class="pcPortShow">5000</b></div>
+                                <div><span>Receiver type</span><b>EGNSS-101</b></div>
+                            </div>
+                            <small class="pc-small">Base: mount point, user and password can be any valid text; the device does not check them.
+                                The PC must be able to reach the device on the site network (LAN / Ethernet).</small>
                         </div>
                     </div>
 
@@ -194,6 +230,8 @@
                     <div class="card">
                         <div class="card-head"><h3>GNSS operating mode</h3><p class="card-desc">Burst mode wakes the device for a short window at each interval.</p></div>
                         <div class="card-body">
+                    <div id="pcModeNote" class="pc-status info hidden">In TRANSPARENT mode the device always runs in Continuous mode:
+                        GNSS_NTRIP needs a permanent connection, so Burst mode is not available.</div>
                     <div class="form-group">
 
                         <div class="device-type-selector" role="radiogroup" aria-label="GNSS Operating Mode">
@@ -714,6 +752,26 @@
 
                         </div><div class="card-foot">                    <button type="button" id="otaCheckBtn" class="section-save-btn" onclick="otaRequest('check')">Check now</button>
                     <button type="button" id="otaInstallBtn" class="section-save-btn" style="background:#2e8b57;" onclick="otaRequest('install')">Install now</button></div>
+                    </div>
+
+                    <!-- Install an update from files chosen on this computer (when the update server is down) -->
+                    <div class="card" id="otaFileCard">
+                        <div class="card-head"><h3>Install from files</h3><p class="card-desc">Use this when the update server cannot be reached. Choose the 3 files of one release folder on this computer.</p></div>
+                        <div class="card-body">
+                            <div id="otaFileNeedsUpdater" class="pc-status info hidden">This needs updater 3 on the device. It is installed once by a technician (see the field device setup guide).</div>
+                            <div id="otaFileArea">
+                                <label class="file-pick" for="otaFiles">
+                                    <input type="file" id="otaFiles" multiple accept=".gz,.txt,.sig" />
+                                    <span class="file-pick-btn">Choose files</span>
+                                    <span id="otaFilesLabel" class="file-pick-text">No files chosen</span>
+                                </label>
+                                <small class="pc-small">From one folder, for example <b>release\1.9.3\pilot\</b>: <b>gnss_update_&lt;version&gt;.tar.gz</b>, <b>manifest.txt</b> and <b>manifest.txt.sig</b>. Select all 3 at once (Ctrl+click).</small>
+                                <div id="otaFileCheck" class="pc-status wait hidden"></div>
+                                <small class="pc-small">The device checks the company signature and the version before installing, exactly like an update from the server.
+                                    Files that are not signed with the company key are refused.</small>
+                            </div>
+                        </div>
+                        <div class="card-foot"><button type="button" id="otaFileBtn" class="section-save-btn" style="background:#2e8b57;" disabled onclick="otaFileInstall()">Upload and install</button></div>
                     </div>
                     
                 </section>

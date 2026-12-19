@@ -1,0 +1,42 @@
+RELEASE 1.9.4 - "INSTALL FROM FILES" (full release: jar ui server) + UPDATER 3
+=============================================================================
+What is new
+  - Software Update page: card "Install from files" - choose the 3 files of one
+    release folder and install them without the FTP server.
+  - server.c: route POST /upload_update?file=<name> (only the 3 release file
+    names, max 64 MB, written to ~/gnss/config/ota_upload/).
+  - gnss-updater.sh = UPDATER 3 (installed over SSH, NOT by OTA):
+      request action=install_file, same checks as a download;
+      health check needs the update server only if it answered before.
+  - Java program version 1.9.4 (no other Java change since 1.9.3: PC mode).
+
+ALREADY DONE ON THE BENCH BOARD 192.168.10.100 (2026-12-19, FTP server down)
+  updater 3 installed directly (old: /opt/gnss-update/gnss-updater.v2_bak_20261219)
+  new server.c installed directly (old: /home/debian/backup_before_upload_20261219/)
+  1.9.4 installed BY UPLOAD through the new route: OK in 5 min 6 s,
+      log "health: update server not checked (it was not reachable before)".
+  Refused correctly (each "Nothing was changed", upload folder emptied):
+      manifest changed after signing  -> "NOT signed with the company key"
+      package damaged (1 byte)        -> "damaged or does not belong"
+      package missing                 -> "was not uploaded or has the wrong size"
+      older 1.9.3 / same 1.9.4        -> "is not newer than the installed version"
+      stable 1.9.1 files on the pilot board -> accepted type, refused as older
+  Normal Check now still works ("Cannot connect to the update server").
+
+YOUR TEST (in your browser, 5 min)
+  1. Open http://192.168.10.100:8080 , Ctrl+F5, sign in. Login page shows v1.9.4.
+  2. Settings > Software Update. Below the update card: "Install from files".
+  3. Choose files: select the 3 files of release\1.9.3\pilot\ (Ctrl+click).
+     The card shows "Version 1.9.3 (pilot release) ... Installed now: 1.9.4".
+     Press Upload and install, OK.
+     EXPECTED: red "Version 1.9.3 is not newer than the installed version
+     1.9.4, so it was not installed. Nothing was changed."
+     (This proves your browser upload works without installing anything.)
+  4. When FTP is back: upload release\1.9.4\pilot\ to /gnss_update/pilot/ as
+     usual, so the pilot folder matches the board. Then promote 1.9.4 when OK.
+
+OTHER DEVICES
+  The card appears only on devices with updater 3. Upgrade a device's updater
+  over SSH (handbook chapter 8: copy the files, sudo bash install_ota.sh - it
+  keeps the FTP password, channel and state). A device with updater 2 can still
+  install 1.9.4 from FTP; it then just shows a note instead of the upload box.

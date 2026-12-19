@@ -1,0 +1,255 @@
+GNSS_NTRIP MODE - PROPOSAL (no code changed yet)
+=================================================
+Written 2026-12-19. Status: PROPOSAL, waiting for the user's answers and approval.
+
+Goal (user): a third receiver mode in which the receiver only gives the PC
+software GNSS_NTRIP a connection to the GNSS module; GNSS_NTRIP does all the
+processing (corrections, averaging, baseline, deviations, CSV, FTP).
+
+
+1. WHAT I FOUND
+---------------
+1.1 The board already has the connection GNSS_NTRIP needs
+    - serial-bridge.service (/usr/local/bin/serial_bridge) listens on TCP port
+      2000 on ALL network interfaces and passes bytes 1:1 to /dev/ttyS0 =
+      COM1 of the K803 GNSS module (115200 8N1). Checked on the bench board.
+    - Today the Java program itself is just a client of port 2000
+      (Rover.java, Base.java, GNSSAutoECEFCollector.java).
+
+1.2 GNSS_NTRIP was clearly written for this receiver
+    - In GNSS_NTRIP a rover of type "EGNSS-101" is reached with a plain TCP
+      connection to <IP>:<port> (the PC is the client, nothing listens on
+      the PC).
+    - On every connect GNSS_NTRIP sends exactly the same commands as our
+      Rover.java: freset, interfacemode compass compass on, unlogall,
+      log com1 gpgga ontime 1, interfacemode auto auto on, saveconfig.
+    - Then it writes RTCM (from its caster connection) into the same socket
+      and reads $GPGGA lines (1 Hz, needs fix quality 4, >= 15 satellites,
+      HDOP <= 2).
+    => GNSS_NTRIP rover setting for our board: IP = board IP, Port = 2000,
+       Type = EGNSS-101.
+
+1.3 What STOP does today
+    - The Java program disconnects from port 2000 and stops base/rover
+      processing, but keeps running: controller link (port 2001), watchdog
+      ping every 30 s, OTA heartbeat, status codes.
+    - So in STOP the PC could already connect to port 2000. But:
+      a) GNSSTX,"ENABLE" (controller command that base/rover send before
+         using the module) is never sent in STOP - after a reboot in STOP
+         the module path may not be enabled. (Exact meaning to be confirmed.)
+      b) STOP never goes to burst sleep, and the UI shows it as an orange
+         "Receiver is stopped".
+      c) STOP's meaning is "receiver paused" - useful for maintenance.
+
+1.4 Points that need care
+    - Two clients on port 2000: the bridge sends module output to every
+      client and passes every client's bytes to the module. If the Java
+      rover/base were still running while GNSS_NTRIP is connected, both would
+      send commands (freset!) and RTCM to the same module. The new mode must
+      make sure the Java program stays OFF port 2000.
+    - Burst sleep: GNSS_NTRIP expects a permanent connection at 1 Hz (it
+      counts samples as seconds, 600 = 10 min window). A board that powers
+      off every hour breaks its averaging. => the new mode should be
+      continuous only.
+    - Network reachability: the PC must be able to OPEN a connection to the
+      board's IP:2000. Works on a site LAN / Ethernet / VPN. Does NOT work
+      over a normal 4G modem SIM (no public, reachable IP; CGNAT).
+    - Security: port 2000 has no password and is open on every interface
+      (also the hotspot). Anyone who can reach it can send freset/config to
+      the module. Today this is already true; the new mode makes the port
+      "officially" used.
+    - Base station with GNSS_NTRIP (type EGNSS-101 caster): GNSS_NTRIP sends
+      Unicore commands to the base on <caster IP>:<port>, then an NTRIP GET,
+      and requires "200 OK". A bare port-2000 bridge never answers "200 OK",
+      so GNSS_NTRIP would drop the base link every 60 s. If our board must
+      also be the BASE for GNSS_NTRIP, something has to change (either in
+      GNSS_NTRIP or on the board). If the base is an NTRIP caster
+      (GNSS_NTRIP type "M300-Pro"), nothing is needed on the board.
+    - GNSS_NTRIP sends freset + saveconfig on EVERY reconnect (writes the
+      module's flash each time). Not new, but worth knowing.
+
+
+2. PROPOSED CHANGE (recommended: a NEW 4th type, keep STOP)
+-----------------------------------------------------------
+Receiver type: BASE | ROVER | PC (GNSS_NTRIP) | STOP
+   saved as deviceType=pc   (name shown in the UI to be decided)
+
+Why not rename STOP: devices already saved with deviceType=stop would
+silently change behaviour after an update, and STOP stays useful for
+maintenance. (If you still prefer renaming STOP, it is possible: tell me.)
+
+2.1 Java program (MainController.handleModeChange)
+    - New case "PC": stop base/rover threads (already done for every change),
+      do NOT connect to port 2000, send GNSSTX,"ENABLE" (same 3x OK rule as
+      base/rover) so the module path is on, keep watchdog / heartbeat /
+      MONPARA battery-temperature / status code running, new STATCODE value
+      "PC mode" (code number to agree with the controller list).
+    - Ignore gnssMode=burst in PC mode (no sleep).
+    - Optional: a small check every minute "is a PC connected to port 2000?"
+      (read with `ss`) to show "GNSS_NTRIP connected / not connected" in the
+      web page. Read-only, no effect on the data.
+    - Rover processing, CSV files, FTP upload, base survey: not used in this
+      mode (files already on the device stay; FTP of old files continues).
+
+2.2 Web page (gnss/index.html, gnss/ui/app.js)
+    - 4th radio button in Receiver type, with a short note:
+      "The device does no processing. GNSS_NTRIP software on the PC connects
+       to <device IP>:2000 and does everything."
+      The note shows the real device IP(s) and the port, ready to copy into
+      GNSS_NTRIP's Add Rover dialog (Type EGNSS-101).
+    - In this type: hide NTRIP server, FTP upload, Measurement, Data &
+      Reporting groups; force Operating mode to Continuous (burst disabled
+      with a note).
+    - Overview: Receiver card green "PC mode (GNSS_NTRIP)", plus the
+      connection state if 2.1 optional check is done.
+
+2.3 server.c: no change needed (the page only saves deviceType=pc). Only if
+    the optional "connected" status is wanted, one small read-only route.
+
+2.4 serial bridge: no change for the basic mode.
+    Optional later: restrict port 2000 to Ethernet/LAN only (not hotspot,
+    not modem), or to the PC's IP.
+
+2.5 GNSS_NTRIP (PC software): no change for rovers.
+    Change needed ONLY if our board must also be the base (see 1.4).
+
+2.6 Release: new full OTA release (jar ui server) >= 1.9.3, pilot first
+    (guide 2). Preview of the web page first.
+
+
+3. HOW IT WOULD BE TESTED (bench board)
+---------------------------------------
+    1. Set type PC, save. Check: Java not connected to port 2000, GNSSTX
+       enabled, watchdog still pinged, no sleep.
+    2. From the PC: GNSS_NTRIP Add Rover -> 192.168.10.100 : 2000 :
+       EGNSS-101, Start scan. Check: commands reach the module, $GPGGA lines
+       arrive, RTCM is forwarded, the rover reaches RTK fixed (needs antenna
+       and a base/caster).
+    3. Switch back to ROVER / BASE / STOP: each works as before.
+    4. Reboot in PC mode: comes back in PC mode, GNSS_NTRIP reconnects.
+
+
+4. QUESTIONS FOR THE USER
+-------------------------
+    Q1 New 4th type (recommended) or rename STOP?  And the name to show:
+       e.g. "PC (GNSS_NTRIP)", "External", "Pass-through".
+    Q2 In the field, how will the PC reach the receiver: site LAN/Ethernet,
+       VPN, or 4G modem SIM? (With a normal SIM the PC cannot connect in.)
+    Q3 Will our board also be the BASE for GNSS_NTRIP, or does the base
+       come from an NTRIP caster (GNSS_NTRIP caster type M300-Pro)?
+    Q4 OK that PC mode is continuous only (no burst sleep)?
+    Q5 Do you want the "GNSS_NTRIP connected / not connected" status on the
+       web page?
+    Q6 Restrict port 2000 (e.g. Ethernet only) now, or leave as today?
+
+
+=====================================================================
+REVISION 2 - 2026-12-19, after the user's answers (replaces section 2)
+=====================================================================
+User answers:
+    Q1 New 4th type.                       Q4 Continuous only: OK.
+    Q2 PC reaches the boards over site LAN / Ethernet.
+    Q3 Our board is ALSO the base for GNSS_NTRIP (rover AND base).
+    Q5 Yes: show "GNSS_NTRIP connected / not connected" on the web page.
+    Q6 The PC port number should be settable, from a fixed range, so it
+       never conflicts with another port (8080 is the web page, so it is
+       not allowed).
+
+R2.1 Why the plain port 2000 is not enough for the BASE
+    GNSS_NTRIP (NtripConnectionUtility.reconnectNTRIP) talks to an EGNSS-101
+    base like this, on ONE connection to <caster IP>:<caster port>:
+      1. freset, wait 10 s, then unlogall, FIX position <lat lon h>,
+         log com1 rtcm1074b/1084b/1094b/1114b/1124b ontime 1,
+         rtcm1005b ontime 5, rtcm1033b ontime 10, gpgga ontime 1, saveconfig
+      2. then an NTRIP request:  GET /<mount> HTTP/1.1 ... \r\n\r\n
+      3. then ONE read (3 s timeout) that must contain "200 OK",
+         otherwise it closes and tries again after 60 s.
+      4. then it reads RTCM from that connection and sends it to the rovers
+         (a gap of more than 3 s without data also closes it).
+    Before that it surveys the base position once on a separate connection
+    (freset, fix auto, gpgga, 100 good samples).
+    Port 2000 passes the GET text to the GNSS module and never answers
+    "200 OK" -> the base link would fail every time.
+
+R2.2 Proposed design: a "PC gateway" inside our Java program
+    In PC mode the Java program opens its own TCP server on the PC port
+    (settable, see R2.3). Each PC connection is joined to the GNSS module
+    through the existing local bridge (127.0.0.1:2000):
+      - PC -> module: bytes passed unchanged (commands, RTCM for a rover),
+        EXCEPT an NTRIP request "GET /... \r\n\r\n" while the connection is
+        still in its text/command phase: the gateway does not pass it to
+        the module and answers "ICY 200 OK\r\n\r\n" itself. From then on
+        the module's RTCM flows to the PC exactly as GNSS_NTRIP expects.
+      - module -> PC: bytes passed unchanged ($GPGGA, RTCM, command replies).
+    So the SAME board type works as rover or base; GNSS_NTRIP decides by
+    how it is configured:
+      - Rover:  Add Rover    -> IP = board IP, Port = PC port, Type EGNSS-101
+      - Base:   NTRIP Caster -> IP = board IP, Port = PC port,
+                Receiver type EGNSS-101 (mount / user / password: any valid
+                text, the gateway ignores them)
+    Advantages:
+      - NO change in GNSS_NTRIP (running site software), NO change in the
+        serial bridge, port 2000 keeps working as today.
+      - The gateway knows exactly when a PC is connected -> the status for
+        the web page (R2.4) comes for free.
+      - Several connections are allowed (needed: survey + base link), all
+        to the same module, like the bridge does today.
+
+R2.3 Settable PC port (range, no conflicts)
+    - New setting "PC connection port", default 5000, allowed 5000-5099.
+      This range is not used by anything on the board (used today: 22, 80,
+      1880, 2000, 2001, 3000, 8080, 127.0.0.1:2947).
+    - The web page only accepts 5000-5099. The Java program checks again; if
+      the port cannot be opened it logs it, shows "Port <n> is busy" as the
+      status and retries every 30 s.
+    - Saved in the same receiver settings file (new key, e.g. pcPort=5000).
+
+R2.4 Status on the web page
+    - The Java program writes a small status file every few seconds, e.g.
+      gnss/config/pc_link_status.txt:
+        state=listening|connected|port_busy
+        port=5000
+        clients=192.168.10.50 (since 10:42:05)
+        bytes_to_pc / bytes_from_pc
+        last_data=<time>
+    - server.c gets ONE small read-only route (/pc_link_status) that returns
+      this file (server.c is compiled again on the board, as in 1.8.0).
+    - Web page: in the Receiver group a box "GNSS_NTRIP: connected from
+      192.168.10.50 since 10:42" (green) / "waiting for GNSS_NTRIP on port
+      5000" (orange) / "port 5000 busy" (red); the Overview Receiver card
+      shows the same with its dot and hint.
+
+R2.5 Java program in PC mode (rest unchanged from section 2.1)
+    - Base/rover threads off (they never touch port 2000 in this mode).
+    - GNSSTX,"ENABLE" sent (same 3x OK rule as base/rover).
+    - Watchdog ping, OTA heartbeat, MONPARA battery/temperature, status codes
+      keep running. New STATCODE for "PC mode" (number to agree).
+    - Burst setting ignored (never sleeps).
+    - Leaving PC mode (to BASE/ROVER/STOP) closes the gateway port and all PC
+      connections first, then starts the new type.
+
+R2.6 Web page in PC mode
+    - Receiver type: BASE | ROVER | PC (GNSS_NTRIP) | STOP.
+    - PC port field + a "settings for GNSS_NTRIP" box that shows the board's
+      IP address(es) and the port, for copying into GNSS_NTRIP.
+    - Hidden: NTRIP server, FTP upload, Measurement, Data & Reporting.
+      Operating mode fixed to Continuous (burst greyed out with a note).
+    - Shown as a clickable preview first (rule: preview before applying).
+
+R2.7 Points to know (no action unless you want)
+    - Anyone on the site LAN who can reach the board can use the PC port
+      (and port 2000, as today). Optional later: allow only the PC's IP.
+    - GNSS_NTRIP resets (freset + saveconfig) the module on every reconnect,
+      and the base's $GPGGA goes into the RTCM stream to the rovers (same as
+      our base today; receivers ignore it).
+
+R2.8 Work and test plan
+    1. Web page preview (mock) -> your approval.
+    2. Java gateway + PC mode, server.c route, page -> build, test on the
+       bench board with a small PC test tool (connect as rover, connect as
+       base with GET -> "ICY 200 OK", status on the page, switch modes,
+       reboot, busy port).
+    3. Test with the real GNSS_NTRIP on the PC (one board as base, one as
+       rover needs 2 boards + antennas; with 1 board: base link + survey,
+       or rover link with another caster).
+    4. Full OTA release >= 1.9.3, pilot -> promote (guide 2).

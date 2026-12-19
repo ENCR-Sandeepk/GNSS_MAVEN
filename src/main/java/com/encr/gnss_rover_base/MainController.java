@@ -7,6 +7,7 @@ package com.encr.gnss_rover_base;
 import com.encr.gnss_rover_base.base.Base;
 import com.encr.gnss_rover_base.controller.TcpClientService;
 import com.encr.gnss_rover_base.ftp.ConfigBackupManager;
+import com.encr.gnss_rover_base.pc.PcGateway;
 import com.encr.gnss_rover_base.rover.Rover;
 import com.encr.gnss_rover_base.tool.BeagleControllerConnectionChecker;
 import com.encr.gnss_rover_base.tool.Constant;
@@ -265,6 +266,10 @@ public class MainController {
 
     private static void handleModeChange(String mode) {
         log("Mode change detected: " + mode);
+        // Leaving PC (GNSS_NTRIP) mode: close the PC port and all PC connections first.
+        if (!"PC".equals(mode.trim().toUpperCase(Locale.ROOT))) {
+            PcGateway.stop();
+        }
         stopBurstTimer();
         stopCurrentProcess();
 
@@ -316,6 +321,18 @@ public class MainController {
                 Variable.base = false;
                 Variable.rover = false;
                 log("All operations stopped.");
+            }
+
+            case "PC" -> {
+                // PC (GNSS_NTRIP) mode: no processing here; GNSS_NTRIP on a PC connects to
+                // the PC port and is joined to the GNSS module. Continuous only (no burst sleep).
+                Variable.base = false;
+                Variable.rover = false;
+                Variable.is_burst_mode = false;
+                waitUntilStopped();
+                int pcPort = PcGateway.portFromConfig(Variable.config.getOrDefault(Constant.KEY_pcPort, ""));
+                PcGateway.start(pcPort);
+                log("PC (GNSS_NTRIP) mode on port " + pcPort + " (burst setting ignored).");
             }
 
             default ->

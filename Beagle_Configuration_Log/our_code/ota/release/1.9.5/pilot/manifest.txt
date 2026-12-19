@@ -1,0 +1,9 @@
+version=1.9.5
+channel=pilot
+package=gnss_update_1.9.5.tar.gz
+sha256=f57c68e21a1fa238cf00765488b314dbade45d013fba6c0a4453175c200a4b65
+size=681384
+has_linux=no
+pilot_passed=no
+min_updater=1
+created=2026-12-19 13:59:35

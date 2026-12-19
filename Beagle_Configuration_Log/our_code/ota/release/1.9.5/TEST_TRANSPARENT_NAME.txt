@@ -1,0 +1,19 @@
+RELEASE 1.9.5 - "PC (GNSS_NTRIP)" RENAMED TO "TRANSPARENT"  (full release: jar ui server)
+=============================================================================
+What changed: only text on the web page (Receiver type option, descriptions,
+status "TRANSPARENT mode is starting...", Overview card) + Java VERSION 1.9.5.
+The saved value stays deviceType=pc - devices already in this mode keep working.
+"PC connection (GNSS_NTRIP)" / "PC connection port" are unchanged on purpose.
+
+INSTALL ON THE BENCH BOARD (either way)
+  A) FTP down - Install from files (board has updater 3):
+     http://192.168.10.100:8080 , Ctrl+F5, Settings > Software Update,
+     card "Install from files": select the 3 files of release\1.9.5\pilot\
+     (Ctrl+click), Upload and install, OK.
+  B) FTP up - FileZilla: 3 files -> /gnss_update/pilot/ (delete the old .tar.gz),
+     Check now, Install now.
+  Avoid 15:40-16:20 (daily reboot window).
+  EXPECTED: green "Version 1.9.5 installed and working", then Ctrl+F5:
+     login page shows v1.9.5, Receiver type shows BASE / ROVER / TRANSPARENT / STOP.
+  Then, when FTP is up and you are happy: promote 1.9.5 and upload
+  release\1.9.5\stable\ to /gnss_update/stable/.

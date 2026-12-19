@@ -32,6 +32,10 @@ let resetBaseCoordinates = null;
 
 // GNSS Operating Mode
 let gnssMode = null;
+let pcPort = null;          // PC (GNSS_NTRIP) mode: TCP port the PC connects to (5000-5099)
+let pcLink = null;          // last PC connection status from /pc_link_status
+let pcSavedType = null;
+let pcLastTime = '', pcSameCount = 0;   // the device rewrites the status every 3 s; unchanged for 20 s = program not answering     // receiver type as saved on the device (PC status only means something when it is 'pc')
 let burstWindow = null;
 let burstInterval = null;
 
@@ -227,6 +231,10 @@ function loadGnssSettings() {
                 average = params.get('average') || null;
 
                 gnssMode = params.get('gnssMode') || null;
+                pcPort = params.get('pcPort') || null;
+                pcSavedType = deviceType;
+                if (document.getElementById('pcPort'))
+                    document.getElementById('pcPort').value = pcPort || '5000';
                 burstWindow = params.get('burstWindow') || null;
                 burstInterval = params.get('burstInterval') || null;
 
@@ -463,9 +471,110 @@ function updateDeviceTypeSections() {
         baseCoordinatesSection.classList.add('hidden');
         serverSetting.classList.add('hidden');
     }
+    document.getElementById('pcSection').classList.toggle('hidden', deviceType !== 'pc');
+    pcApplyModeLock();
+    if (deviceType === 'pc')
+        loadPcLinkStatus();
     if (typeof navRefresh === 'function')
         navRefresh();
 }
+
+// PC (GNSS_NTRIP) mode is continuous only: lock the Burst option while PC is selected
+function pcApplyModeLock() {
+    const isPc = deviceType === 'pc';
+    const burst = document.querySelector('input[name="mode"][value="burst"]');
+    const cont = document.querySelector('input[name="mode"][value="continuous"]');
+    if (burst) {
+        burst.disabled = isPc;
+        burst.closest('.radio-option').classList.toggle('disabled', isPc);
+        if (isPc && burst.checked && cont) {
+            cont.checked = true;
+            gnssMode = 'continuous';
+            updateGnssModeSections();
+        }
+    }
+    document.getElementById('pcModeNote').classList.toggle('hidden', !isPc);
+}
+
+function pcFillHelp() {
+    const ip = ovText('ipSettingAddress') || '-';
+    const p = (document.getElementById('pcPort').value || '5000').trim();
+    document.querySelectorAll('.pcIpShow').forEach(e => e.textContent = ip);
+    document.querySelectorAll('.pcPortShow').forEach(e => e.textContent = p);
+}
+
+function pcTime(sec) {
+    const d = new Date(Number(sec) * 1000);
+    return isNaN(d) ? '' : d.toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'});
+}
+
+// text + level for the PC connection status (used by the Receiver group and the Overview)
+function pcLinkText() {
+    if (pcSavedType !== 'pc')
+        return {level: 'info', text: 'Press Save to switch the device to TRANSPARENT mode. It starts waiting for GNSS_NTRIP within about 10 seconds.'};
+    if (!pcLink)
+        return {level: 'wait', text: 'Checking the PC connection...'};
+    if (pcLink.stale)
+        return {level: 'bad', text: 'The device program is not answering (status not updated). If this stays, restart the device.'};
+    if (pcLink.state === 'off')
+        return {level: 'wait', text: 'TRANSPARENT mode is starting...'};
+    const port = pcLink.port || (document.getElementById('pcPort').value || '5000');
+    if (pcLink.state === 'connected') {
+        const by = {};                      // group the connections per PC address
+        (pcLink.clients || '').split(';').filter(Boolean).forEach(c => {
+            const p = c.split('@');
+            const e = by[p[0]] || (by[p[0]] = {n: 0, since: Infinity});
+            e.n++;
+            if (p[1] && Number(p[1]) < e.since)
+                e.since = Number(p[1]);
+        });
+        const who = Object.keys(by).map(ip => ip + ' (' + (by[ip].n > 1 ? by[ip].n + ' connections, ' : '')
+                    + (isFinite(by[ip].since) ? 'since ' + pcTime(by[ip].since) : 'connected') + ')').join(', ');
+        return {level: 'ok', text: 'GNSS_NTRIP connected from ' + (who || 'a PC') + ' on port ' + port + '.'};
+    }
+    if (pcLink.state === 'port_busy')
+        return {level: 'bad', text: 'Port ' + port + ' is busy (used by another program). Choose another port between 5000 and 5099 and save.'};
+    if (pcLink.state === 'listening')
+        return {level: 'wait', text: 'Waiting for GNSS_NTRIP to connect on port ' + port + '.'};
+    return {level: 'wait', text: 'TRANSPARENT mode is starting...'};
+}
+
+function loadPcLinkStatus() {
+    pcFillHelp();
+    if (deviceType !== 'pc')
+        return;
+    if (pcSavedType !== 'pc') {
+        const s0 = pcLinkText();
+        const b0 = document.getElementById('pcLinkStatus');
+        b0.className = 'pc-status ' + s0.level;
+        b0.textContent = s0.text;
+        return;
+    }
+    fetch('/pc_link_status', {cache: 'no-store'})
+            .then(r => r.ok ? r.text() : '')
+            .then(t => {
+                const o = {};
+                (t || '').split('\n').forEach(l => {
+                    const i = l.indexOf('=');
+                    if (i > 0)
+                        o[l.slice(0, i).trim()] = l.slice(i + 1).trim();
+                });
+                if (o.time && o.time === pcLastTime)
+                    pcSameCount++;
+                else
+                    pcSameCount = 0;
+                pcLastTime = o.time || '';
+                o.stale = pcSameCount >= 4;
+                pcLink = o.state ? o : null;
+                const s = pcLinkText();
+                const box = document.getElementById('pcLinkStatus');
+                box.className = 'pc-status ' + s.level;
+                box.textContent = s.text;
+            })
+            .catch(() => {});
+}
+setInterval(loadPcLinkStatus, 5000);
+document.getElementById('pcPort').addEventListener('input', pcFillHelp);
 
 function updateCoordinateModeSections() {
     if (coordinateMode === 'auto') {
@@ -663,6 +772,19 @@ function saveMainConfiguration() {
     const selectedDeviceType = deviceTypeChecked.value;
     const config = {deviceType: selectedDeviceType};
     deviceType = selectedDeviceType;
+
+    if (selectedDeviceType === 'pc') {
+        const pv = document.getElementById('pcPort').value.trim();
+        const pn = Number(pv);
+        if (!/^\d+$/.test(pv) || pn < 5000 || pn > 5099) {
+            showCustomAlert("Error", 'PC connection port must be a number from 5000 to 5099.');
+            return;
+        }
+        pcPort = String(pn);
+        const cont = document.querySelector('input[name="mode"][value="continuous"]');
+        if (cont)
+            cont.checked = true;          // PC mode is continuous only
+    }
 
     // Diagnostics (applies to both base and rover)
     const dbgEl = document.getElementById('debugEnable');
@@ -908,6 +1030,7 @@ function saveMainConfiguration() {
             encodeData("burstWindow", burstWindow) + "&" +
             encodeData("burstInterval", burstInterval) + "&" +
             encodeData("deviceType", deviceType) + "&" +
+            encodeData("pcPort", pcPort) + "&" +
             encodeData("coordinateMode", coordinateMode) + "&" +
             encodeData("lat", lat) + "&" +
             encodeData("lon", lon) + "&" +
@@ -952,6 +1075,10 @@ function saveMainConfiguration() {
     })
             .then(res => res.text())
             .then(msg => {
+                pcSavedType = deviceType;
+                pcLink = null;
+                if (deviceType === 'pc')
+                    loadPcLinkStatus();
                 navMarkSaved();
                 showCustomAlert("Success", msg);
             })
@@ -1452,6 +1579,8 @@ function otaButtons(disabled) {
         if (b)
             b.disabled = disabled;
     });
+    if (typeof otaFileButton === 'function')
+        otaFileButton();
 }
 
 function otaFillResult(box, level, msg, epoch) {
@@ -1607,6 +1736,10 @@ function otaSchedule(ms) {
 }
 
 function loadOtaStatus() {
+    if (otaUploading) {            // the page itself draws the upload; the device is not busy yet
+        otaSchedule(2000);
+        return;
+    }
     fetch('/update_status', {cache: 'no-store'})
             .then(r => (r.ok ? r.text() : ''))
             .then(t => {
@@ -1632,6 +1765,8 @@ function loadOtaStatus() {
                 otaSet('otaState', (OTA_STATE_TEXT[word] || st) + (st.indexOf(' ') > 0 ? ' (' + st.split(' ')[1] + ')' : ''));
                 otaSet('otaLastCheck', o.last_check);
                 otaSet('otaLastResult', o.last_result);
+                otaUpdaterVer = otaNum(o.updater, 0);
+                otaFileShow();
                 // a button press is "busy" for a few seconds even before the device answers
                 const justSent = otaReqAt && (Date.now() - otaReqAt < 4000);
                 otaBusy = !!o.run || OTA_BUSY.includes(word) || justSent;
@@ -1711,6 +1846,173 @@ function otaRequest(action) {
 }
 
 window.addEventListener('load', loadOtaStatus);
+
+// ---------------------------------------------------------------------
+// Install from files (when the update server is down): the 3 files of one
+// release folder are uploaded to the device, then the updater checks them
+// exactly like files from the server (signature, checksum, version) and
+// installs them with the normal dialog / health check / rollback.
+// ---------------------------------------------------------------------
+let otaUpdaterVer = 0;          // updater version on the device (3+ can install from files)
+let otaUploading = false;
+let otaFileSet = null;          // {tar, man, sig, version, channel}
+const OTA_FILE_MAX = 64 * 1024 * 1024;
+
+function otaFileShow() {
+    const ok = otaUpdaterVer >= 3;
+    document.getElementById('otaFileNeedsUpdater').classList.toggle('hidden', ok);
+    document.getElementById('otaFileArea').classList.toggle('hidden', !ok);
+    otaFileButton();
+}
+
+function otaFileButton() {
+    document.getElementById('otaFileBtn').disabled = !(otaUpdaterVer >= 3 && otaFileSet && !otaBusy && !otaUploading);
+}
+
+function otaFileMsg(level, text) {
+    const b = document.getElementById('otaFileCheck');
+    b.className = 'pc-status ' + level;
+    b.textContent = text;
+}
+
+function otaManifest(text) {
+    const o = {};
+    text.split(/\r?\n/).forEach(l => {
+        const i = l.indexOf('=');
+        if (i > 0)
+            o[l.slice(0, i).trim()] = l.slice(i + 1).trim();
+    });
+    return o;
+}
+
+document.getElementById('otaFiles').addEventListener('change', e => {
+    const files = Array.from(e.target.files || []);
+    otaFileSet = null;
+    document.getElementById('otaFilesLabel').textContent = files.length ? files.map(f => f.name).join(', ') : 'No files chosen';
+    if (!files.length) {
+        document.getElementById('otaFileCheck').classList.add('hidden');
+        otaFileButton();
+        return;
+    }
+    const man = files.find(f => f.name === 'manifest.txt');
+    const sig = files.find(f => f.name === 'manifest.txt.sig');
+    const tar = files.find(f => /^gnss_update_[0-9.]+\.tar\.gz$/.test(f.name));
+    if (files.length !== 3 || !man || !sig || !tar) {
+        otaFileMsg('bad', 'Please choose exactly these 3 files from one release folder: gnss_update_<version>.tar.gz, manifest.txt and manifest.txt.sig.');
+        otaFileButton();
+        return;
+    }
+    if (tar.size > OTA_FILE_MAX || man.size > 4096 || sig.size > 4096) {
+        otaFileMsg('bad', 'A file is too big for an update package (max 64 MB).');
+        otaFileButton();
+        return;
+    }
+    man.text().then(t => {
+        const m = otaManifest(t);
+        if (m.package !== tar.name || String(tar.size) !== m.size || !m.version) {
+            otaFileMsg('bad', 'These files do not belong together (the manifest describes ' + (m.package || 'another package')
+                    + '). Choose the 3 files of ONE release folder.');
+        } else {
+            otaFileSet = {tar: tar, man: man, sig: sig, version: m.version, channel: m.channel || ''};
+            const inst = document.getElementById('otaVersion').textContent.trim();
+            otaFileMsg('info', 'Version ' + m.version + (m.channel ? ' (' + m.channel + ' release)' : '') + ', package '
+                    + fmtSize(tar.size) + '. Installed now: ' + (inst || '-') + '. The device checks the signature before installing.');
+        }
+        otaFileButton();
+    }).catch(() => {
+        otaFileMsg('bad', 'Could not read manifest.txt.');
+        otaFileButton();
+    });
+});
+
+function fmtSize(b) {
+    return b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB';
+}
+
+// upload one file with progress (fetch cannot report upload progress)
+function otaPut(file, onProgress) {
+    return new Promise((resolve, reject) => {
+        const x = new XMLHttpRequest();
+        x.open('POST', '/upload_update?file=' + encodeURIComponent(file.name));
+        x.setRequestHeader('Content-Type', 'application/octet-stream');
+        x.upload.onprogress = e => onProgress(e.loaded);
+        x.onload = () => (x.status === 200 ? resolve(x.responseText) : reject(new Error(x.responseText || ('HTTP ' + x.status))));
+        x.onerror = () => reject(new Error('the device did not answer'));
+        x.timeout = 15 * 60 * 1000;
+        x.ontimeout = () => reject(new Error('the upload took too long'));
+        x.send(file);
+    });
+}
+
+function otaUploadDraw(sent, total, t0) {
+    const pct = total ? Math.min(100, Math.floor(sent * 100 / total)) : 0;
+    const el = id => document.getElementById(id);
+    el('otaProgress').style.display = 'block';
+    el('otaProgress').classList.remove('rollback');
+    el('otaProgTitle').textContent = 'Uploading version ' + otaFileSet.version;
+    el('otaProgPct').textContent = pct + ' %';
+    el('otaBarFill').style.width = pct + '%';
+    el('otaProgStep').textContent = 'Sending the files to the device';
+    el('otaProgDetail').textContent = fmtSize(sent) + ' of ' + fmtSize(total);
+    const dt = (Date.now() - t0) / 1000;
+    if (sent > 0 && dt > 1) {
+        const left = Math.max(0, Math.round((total - sent) / (sent / dt)));
+        el('otaProgTime').textContent = 'Upload: about ' + (left >= 60 ? Math.floor(left / 60) + ' min ' : '') + (left % 60) + ' s left. Then the device checks and installs (about 5 min).';
+    } else {
+        el('otaProgTime').textContent = 'Starting the upload...';
+    }
+}
+
+async function otaFileInstall() {
+    if (!otaFileSet || otaBusy || otaUploading)
+        return;
+    const f = otaFileSet;
+    if (!confirm('Upload version ' + f.version + ' to the device and install it now?\n\n'
+            + 'Data logging stops for about 1-3 minutes. If anything fails, the old version is restored automatically.'))
+        return;
+    otaUploading = true;
+    otaBusy = true;
+    otaButtons(true);
+    otaFileButton();
+    otaShowResult(null);
+    otaReqAt = Date.now();
+    otaModalSince = otaReqAt / 1000 - (otaOffset === null ? 0 : otaOffset);
+    otaOpenModal();
+    clearInterval(otaTick);
+    const files = [f.tar, f.man, f.sig];
+    const total = files.reduce((a, x) => a + x.size, 0);
+    const t0 = Date.now();
+    let done = 0;
+    try {
+        otaUploadDraw(0, total, t0);
+        for (const file of files) {
+            await otaPut(file, n => otaUploadDraw(done + n, total, t0));
+            done += file.size;
+        }
+        otaUploadDraw(total, total, t0);
+        const res = await fetch('/update_request', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+            body: encodeData('action', 'install_file')
+        });
+        if (!res.ok)
+            throw new Error(await res.text());
+        otaUploading = false;
+        otaReqAt = Date.now();
+        otaSnap = null;
+        otaDraw();
+        otaTick = setInterval(otaDraw, 1000);
+        otaSchedule(1000);
+    } catch (err) {
+        otaUploading = false;
+        otaReqAt = 0;
+        otaBusy = false;
+        otaButtons(false);
+        otaFileButton();
+        otaFinishModal('error', 'The upload failed (' + err.message + '). Nothing was changed on the device. Please try again.', 0);
+        otaSchedule(2000);
+    }
+}
 
 // =====================================================================
 // Menu navigation: the settings are split into groups (views). Only one
@@ -1918,6 +2220,8 @@ function navOverview() {
     const cm = document.querySelector('input[name="coordinateMode"]:checked');
     const type = dt ? dt.value : '';
     const burst = md && md.value === 'burst';
+    const typeName = type === 'pc' ? 'TRANSPARENT' : (type ? type.toUpperCase() : 'Not set');
+    const pcs = pcLinkText();
 
     // device header
     const head = document.getElementById('ovDevice');
@@ -1925,7 +2229,7 @@ function navOverview() {
     const items = [
         ['Serial number', (document.getElementById('serialBadge').textContent || '–').replace(/^SN:\s*/, '')],
         ['Software version', (document.getElementById('appVersion').textContent || '–')],
-        ['Receiver type', type ? type.toUpperCase() : 'Not set'],
+        ['Receiver type', typeName],
         ['Operating mode', md ? (burst ? 'Burst' : 'Continuous') : 'Not set']
     ];
     items.forEach(i => {
@@ -1944,8 +2248,14 @@ function navOverview() {
     g.innerHTML = '';
     const otaState = ovText('otaState');
     const cards = [
+        type === 'pc' ?
         ovCard('receiver', 'Receiver', [
-            ['Type', type ? type.toUpperCase() : 'Not set'],
+            ['Type', typeName],
+            ['PC port', (pcLink && pcLink.port) || ovText('pcPort') || '5000'],
+            ['GNSS_NTRIP', pcLink && pcLink.state === 'connected' ? 'Connected' : pcLink && pcLink.state === 'port_busy' ? 'Port busy' : 'Not connected']
+        ], (pcs.level === 'ok' || pcs.level === 'bad') ? pcs.level : 'warn', pcs.text) :
+        ovCard('receiver', 'Receiver', [
+            ['Type', typeName],
             type === 'base' ? ['Base co-ordinates', cm ? (cm.value === 'auto' ? 'Auto fix (' + ovSelText('averageDelay') + ')' : 'Manual') : 'Not set'] : null
         ], type && type !== 'stop' ? 'ok' : 'warn',
             !type ? 'Receiver type is not set' : type === 'stop' ? 'Receiver is stopped (type STOP)' : 'Receiver is running as ' + type.toUpperCase()),

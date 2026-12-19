@@ -442,3 +442,29 @@ PART J  NEXT RELEASE - SHORT CHECKLIST
       delete old .tar.gz, View manifest (channel=stable)
   [ ] Watch reports/ in the next days
 =============================================================================
+
+=============================================================================
+PART K  FTP SERVER DOWN: INSTALL A RELEASE FROM FILES  (updater 3, UI 1.9.4+)
+=============================================================================
+  You need: a release folder on your PC (for example release\1.9.4\pilot\)
+  and a connection to the device page (LAN cable or the device hotspot).
+
+  1. Open the device page, sign in, Settings > Software Update.
+     CHECK: below the "Software update" card there is a card
+            "Install from files". (If it says the device needs updater 3,
+            upgrade the updater first - handbook chapter 8.)
+  2. Press Choose files. Open the release folder, select ALL 3 files
+     (Ctrl+click): gnss_update_X.Y.Z.tar.gz, manifest.txt, manifest.txt.sig.
+     CHECK: the card shows "Version X.Y.Z (pilot release), package ... KB.
+            Installed now: ...". If it shows a red text, you picked the wrong
+            files - choose the 3 files of ONE folder.
+  3. Press Upload and install, then OK.
+     CHECK: the dialog shows the upload, then steps 1-6, then a green
+            "Version X.Y.Z installed and working". Press OK, then Ctrl+F5.
+  4. The report cannot reach FTP while it is down. It stays on the device:
+     /var/lib/gnss-update/last_report.txt
+  Red messages: "NOT signed" = files changed or not from make_release.sh;
+  "not newer" = that version (or a higher one) is already installed;
+  "damaged" = re-copy the release folder and try again. Each time nothing
+  was changed on the device.
+=============================================================================

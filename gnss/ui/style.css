@@ -19,6 +19,8 @@
     --shadow: 0 1px 2px rgba(15, 23, 42, .06), 0 1px 3px rgba(15, 23, 42, .08);
     --side-w: 248px;
     --top-h: 56px;
+    --app-w: 1164px;          /* whole app (menu + content) is centered, at most this wide */
+    --outside: #e2e8f0;       /* colour left and right of the centered app */
 }
 
 * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -27,7 +29,7 @@ html { -webkit-text-size-adjust: 100%; }
 
 body {
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
-    background: var(--bg);
+    background: var(--outside);
     color: var(--text);
     font-size: 14px;
     line-height: 1.45;
@@ -113,10 +115,24 @@ svg { fill: currentColor; }
 }
 
 /* ---------------- App shell ---------------- */
+/* The app is one centered frame (max --app-w). Wider screens get the same empty
+   space left and right; narrower screens lose that space first. Phone layout
+   (max 900 px) is unchanged. % here = viewport width without the scrollbar. */
+.app::before {
+    content: "";
+    position: fixed;
+    top: 0; bottom: 0;
+    left: max(0px, (100% - var(--app-w)) / 2);
+    right: max(0px, (100% - var(--app-w)) / 2);
+    background: var(--bg);
+    box-shadow: 0 0 0 1px var(--border), 0 0 40px rgba(15, 23, 42, .06);
+    z-index: -1;
+}
 .topbar {
     position: fixed;
-    top: 0; right: 0;
-    left: var(--side-w);
+    top: 0;
+    right: max(0px, (100% - var(--app-w)) / 2);
+    left: calc(max(0px, (100% - var(--app-w)) / 2) + var(--side-w));
     height: var(--top-h);
     background: rgba(255, 255, 255, .92);
     backdrop-filter: saturate(180%) blur(8px);
@@ -172,7 +188,8 @@ svg { fill: currentColor; }
 
 .sidebar {
     position: fixed;
-    top: 0; left: 0; bottom: 0;
+    top: 0; bottom: 0;
+    left: max(0px, (100% - var(--app-w)) / 2);
     width: var(--side-w);
     background: var(--card);
     border-right: 1px solid var(--border);
@@ -240,7 +257,8 @@ svg { fill: currentColor; }
 }
 
 .main {
-    margin-left: var(--side-w);
+    margin-left: calc(max(0px, (100% - var(--app-w)) / 2) + var(--side-w));
+    margin-right: max(0px, (100% - var(--app-w)) / 2);
     padding: calc(var(--top-h) + 24px) 28px 40px;
     min-height: 100vh;
 }
@@ -584,8 +602,10 @@ body.ota-modal-open { overflow: hidden; }
 /* ---------------- Phone / tablet ---------------- */
 @media (max-width: 900px) {
     .icon-btn { display: inline-flex; }
-    .topbar { left: 0; padding: 0 10px 0 6px; }
+    .topbar { left: 0; right: 0; padding: 0 10px 0 6px; }
+    .app::before { left: 0; right: 0; box-shadow: none; }
     .sidebar {
+        left: 0;
         transform: translateX(-100%);
         transition: transform .2s ease-out;
         box-shadow: 0 10px 40px rgba(15, 23, 42, .2);
@@ -593,7 +613,7 @@ body.ota-modal-open { overflow: hidden; }
     body.nav-open .sidebar { transform: none; }
     body.nav-open .backdrop { display: block; }
     body.nav-open { overflow: hidden; }
-    .main { margin-left: 0; padding: calc(var(--top-h) + 16px) 14px 28px; }
+    .main { margin-left: 0; margin-right: 0; padding: calc(var(--top-h) + 16px) 14px 28px; }
     .ov-device { grid-template-columns: repeat(2, 1fr); }
 }
 
@@ -624,3 +644,29 @@ body.ota-modal-open { overflow: hidden; }
 .ov-hint.bad { color: var(--bad); }
 .ov-hint.off { color: var(--muted, #64748b); }
 @media (hover: none) { .ov-hint { display: block; } }
+
+/* PC (GNSS_NTRIP) mode */
+.pc-intro { font-size: 13px; color: var(--muted); line-height: 1.5; margin: 0 0 12px; }
+.pc-small { display: block; font-size: 12px; color: var(--muted); margin-top: 5px; line-height: 1.4; }
+.pc-status { border-radius: 8px; padding: 9px 12px; font-size: 13px; line-height: 1.45; margin: 4px 0 12px; border-left: 4px solid; }
+.pc-status.ok { background: #ecfdf5; border-color: var(--ok); color: #065f46; }
+.pc-status.wait { background: #fffbeb; border-color: var(--warn); color: #92400e; }
+.pc-status.bad { background: #fef2f2; border-color: var(--bad); color: #991b1b; }
+.pc-status.info { background: #eff6ff; border-color: var(--accent); color: #1e3a8a; }
+.pc-help { border: 1px solid var(--line, #e2e8f0); border-radius: 10px; padding: 12px; background: #f8fafc; }
+.pc-help-title { font-weight: 650; font-size: 13px; margin-bottom: 8px; }
+.pc-help-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 8px; }
+.pc-help-grid > div { display: flex; flex-direction: column; gap: 2px; font-size: 12.5px; min-width: 0; }
+.pc-help-grid span { color: var(--muted); }
+.pc-help-grid b { overflow-wrap: anywhere; }
+.radio-option.disabled { opacity: .45; cursor: not-allowed; }
+@media (max-width: 520px) { .pc-help-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* Install from files */
+.file-pick { position: relative; display: flex; align-items: center; gap: 10px; border: 1px dashed #94a3b8; border-radius: 10px; padding: 12px; cursor: pointer; background: #f8fafc; }
+.file-pick:hover { border-color: var(--accent); background: #eff6ff; }
+.file-pick input[type=file] { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.file-pick-btn { flex: none; background: var(--accent); color: #fff; font-weight: 600; font-size: 13px; padding: 7px 12px; border-radius: 7px; }
+.file-pick-text { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; min-width: 0; }
+#otaFileCheck { margin-top: 10px; }
+#otaFileCard { margin-top: 16px; }
