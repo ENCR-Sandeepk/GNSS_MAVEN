@@ -1,55 +1,95 @@
 <!DOCTYPE html>
 <html lang="en">
-
     <head>
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width,initial-scale=1" />
-        <title>Device Setup</title>
+        <meta name="theme-color" content="#2563eb" />
+        <title>GNSS Receiver</title>
         <link rel="stylesheet" href="/ui/style.css" />
     </head>
-
     <body>
-        <!-- Login Page -->
-        <div id="loginPage" class="container">
-            <div class="content">
-                <h2 class="login-title">GNSS Receiver Login</h2>
+        <!-- ================= Login ================= -->
+        <div id="loginPage" class="login-wrap">
+            <div class="login-card">
+                <div class="brand">
+                    <div class="brand-logo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 2c.9 0 2.3 1.6 3 4.9H9C9.7 5.6 11.1 4 12 4zm-3.3.7C8 6 7.4 7.4 7.1 8.9H5.1a8 8 0 0 1 3.6-4.2zm6.6 0a8 8 0 0 1 3.6 4.2h-2c-.3-1.5-.9-2.9-1.6-4.2zM4.3 11h2.6a20 20 0 0 0 0 2H4.3a8 8 0 0 1 0-2zm4.6 0h6.2a18 18 0 0 1 0 2H8.9a18 18 0 0 1 0-2zm8.2 0h2.6a8 8 0 0 1 0 2h-2.6a20 20 0 0 0 0-2zM5.1 15.1h2c.3 1.5.9 2.9 1.6 4.2a8 8 0 0 1-3.6-4.2zm4 0h6c-.7 3.3-2.1 4.9-3 4.9s-2.3-1.6-3-4.9zm7.8 0h2a8 8 0 0 1-3.6 4.2c.7-1.3 1.3-2.7 1.6-4.2z"/></svg></div>
+                    <div>
+                        <div class="brand-name">GNSS Receiver</div>
+                        <div class="brand-sub">Device setup</div>
+                    </div>
+                </div>
+                <div class="device-chips">
+                    <span id="serialBadge" class="serial-badge" style="display:none;"></span>
+                    <span id="appVersion" class="ver-chip"></span>
+                </div>
                 <form id="loginForm" autocomplete="off">
                     <div class="form-group">
                         <label for="loginUsername">Username</label>
-                        <input type="text" id="loginUsername" required />
+                        <input type="text" id="loginUsername" required autocapitalize="off" />
                     </div>
                     <div class="form-group">
                         <label for="loginPassword">Password</label>
                         <input type="password" id="loginPassword" required />
                     </div>
                     <div id="loginError" class="error hidden">Invalid credentials</div>
-                    <button type="submit" class="btn">Login</button>
+                    <button type="submit" class="btn btn-block">Sign in</button>
                 </form>
             </div>
         </div>
 
-        <!-- Configuration Page -->
-        <div id="configPage" class="container hidden">
-            <div class="header">
-                <div class="header-content">
-                    <h1>GNSS Receiver Setup <span id="serialBadge" class="serial-badge" style="display:none;"></span> <span id="appVersion" style="font-size:13px;font-weight:normal;color:#aaa;"></span></h1>
-                    <div style="width:100%;">
-                        <div class="user-info"><strong id="usernameDisplay">User</strong></div>
-                        <div class="user-menu">
-                            <a id="receiver_server_logsLink">Server Logs</a>
-                            <a id="receiver_logsLink">Normal Logs</a>
-                            <a id="downloadDataLink">Download Data</a>
-                            <a id="logoutLink">Logout</a>
-                        </div>
-                    </div>
+        <!-- ================= App ================= -->
+        <div id="configPage" class="app hidden">
+            <header class="topbar">
+                <button type="button" id="navToggle" class="icon-btn" aria-label="Open menu">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+                </button>
+                <div class="topbar-title" id="viewTitle">Overview</div>
+                <div class="topbar-right">
+                    <span id="topSerial" class="chip"></span>
+                    <span id="topVersion" class="chip chip-muted"></span>
+                    <button type="button" id="logoutLink" class="btn-ghost">Logout</button>
                 </div>
-            </div>
+            </header>
 
-            <div class="content">
-                <!-- Merged Receiver Type and Base Coordinates into single section with one save button -->
+            <aside id="sidebar" class="sidebar" aria-label="Menu">
+                <div class="side-brand">
+                    <div class="brand-logo small"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 2c.9 0 2.3 1.6 3 4.9H9C9.7 5.6 11.1 4 12 4zm-3.3.7C8 6 7.4 7.4 7.1 8.9H5.1a8 8 0 0 1 3.6-4.2zm6.6 0a8 8 0 0 1 3.6 4.2h-2c-.3-1.5-.9-2.9-1.6-4.2zM4.3 11h2.6a20 20 0 0 0 0 2H4.3a8 8 0 0 1 0-2zm4.6 0h6.2a18 18 0 0 1 0 2H8.9a18 18 0 0 1 0-2zm8.2 0h2.6a8 8 0 0 1 0 2h-2.6a20 20 0 0 0 0-2zM5.1 15.1h2c.3 1.5.9 2.9 1.6 4.2a8 8 0 0 1-3.6-4.2zm4 0h6c-.7 3.3-2.1 4.9-3 4.9s-2.3-1.6-3-4.9zm7.8 0h2a8 8 0 0 1-3.6 4.2c.7-1.3 1.3-2.7 1.6-4.2z"/></svg></div>
+                    <div class="brand-name">GNSS Receiver</div>
+                </div>
+                <nav class="nav">
+                <a class="nav-item" data-view="overview" href="#overview"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 13h8V3H3zm0 8h8v-6H3zm10 0h8V11h-8zm0-18v6h8V3z"/></svg><span>Overview</span><i class="dirty-dot" title="Unsaved changes"></i></a>
+                <div class="nav-label">Settings</div>
+                <a class="nav-item" data-view="receiver" href="#receiver"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a7 7 0 0 0-7 7c0 5.2 7 13 7 13s7-7.8 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z"/></svg><span>Receiver</span><i class="dirty-dot" title="Unsaved changes"></i></a>
+                <a class="nav-item" data-view="mode" href="#mode"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg><span>Operating Mode</span><i class="dirty-dot" title="Unsaved changes"></i></a>
+                <a class="nav-item" data-view="ntrip" href="#ntrip"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 0 0-9 9h2a7 7 0 0 1 14 0h2a9 9 0 0 0-9-9zm0 4a5 5 0 0 0-5 5h2a3 3 0 0 1 6 0h2a5 5 0 0 0-5-5zm-1 6v8h2v-8z"/></svg><span>NTRIP Server</span><i class="dirty-dot" title="Unsaved changes"></i></a>
+                <a class="nav-item" data-view="ftp" href="#ftp"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 15v4H5v-4H3v6h18v-6zM11 3v10.2l-3.6-3.6L6 11l6 6 6-6-1.4-1.4-3.6 3.6V3z" transform="rotate(180 12 12)"/></svg><span>FTP Upload</span><i class="dirty-dot" title="Unsaved changes"></i></a>
+                <a class="nav-item" data-view="measure" href="#measure"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17h2v4H3zm4-5h2v9H7zm4-4h2v13h-2zm4 6h2v7h-2zm4-10h2v17h-2z"/></svg><span>Measurement</span><i class="dirty-dot" title="Unsaved changes"></i></a>
+                <a class="nav-item" data-view="data" href="#data"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3C7.6 3 4 4.3 4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6c0-1.7-3.6-3-8-3zm6 15c-.4.4-2.6 1.2-6 1.2S6.4 18.4 6 18v-2.4c1.6.8 3.9 1.2 6 1.2s4.4-.4 6-1.2zm0-4.5c-.4.4-2.6 1.2-6 1.2s-5.6-.8-6-1.2V11c1.6.8 3.9 1.2 6 1.2s4.4-.4 6-1.2zM12 9.2C8.6 9.2 6.4 8.4 6 8c.4-.4 2.6-1.2 6-1.2s5.6.8 6 1.2c-.4.4-2.6 1.2-6 1.2z"/></svg><span>Data &amp; Reporting</span><i class="dirty-dot" title="Unsaved changes"></i></a>
+                <div class="nav-label">Network</div>
+                <a class="nav-item" data-view="eth" href="#eth"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v11H4zm-2 13h20v3H2zM6 6v7h12V6z"/></svg><span>Ethernet</span><i class="dirty-dot" title="Unsaved changes"></i></a>
+                <a class="nav-item" data-view="hotspot" href="#hotspot"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 11a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm-6.4 8.4 1.4-1.4A7 7 0 0 1 12 6a7 7 0 0 1 5 11.9l1.4 1.5A9 9 0 0 0 12 4a9 9 0 0 0-6.4 15.4z"/></svg><span>Wi-Fi Hotspot</span><i class="dirty-dot" title="Unsaved changes"></i></a>
+                <a class="nav-item" data-view="wifi" href="#wifi"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 18.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zM2 8.8l1.5 1.5a12 12 0 0 1 17 0L22 8.8a14 14 0 0 0-20 0zm4 4 1.5 1.5a6.4 6.4 0 0 1 9 0l1.5-1.5a8.5 8.5 0 0 0-12 0z"/></svg><span>Wi-Fi Internet</span><i class="dirty-dot" title="Unsaved changes"></i></a>
+                <div class="nav-label">System</div>
+                <a class="nav-item" data-view="update" href="#update"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4V1L8 5l4 4V6a6 6 0 1 1-6 6H4a8 8 0 1 0 8-8z"/></svg><span>Software Update</span><i class="dirty-dot" title="Unsaved changes"></i></a>
+                <a class="nav-item" data-view="logs" href="#logs"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 2h9l5 5v15H6zm8 1.5V8h4.5zM8 12v2h8v-2zm0 4v2h8v-2z"/></svg><span>Logs &amp; Data</span><i class="dirty-dot" title="Unsaved changes"></i></a>
+                </nav>
+            </aside>
+            <div id="navBackdrop" class="backdrop"></div>
+
+            <main class="main">
+                <section class="view" data-view="overview" data-title="Overview">
+                    <div class="view-head"><h2>Overview</h2><p>The state of this device at a glance. Click a card to change its settings.</p></div>
+                    <div id="ovDevice" class="ov-device"></div>
+                    <div id="ovGrid" class="ov-grid"></div>
+                    
+                </section>
+
                 <form id="mainConfigForm">
-                    <div class="section-title">GNSS Receiver Settings</div>
-
+                <section class="view" data-view="receiver" data-title="Receiver" data-save="config">
+                    <div class="view-head"><h2>Receiver</h2><p>Choose what this device does: base station, rover, or stopped.</p></div>
+                    <div class="card">
+                        <div class="card-head"><h3>Receiver type</h3><p class="card-desc">BASE sends corrections, ROVER measures movement, STOP pauses the receiver.</p></div>
+                        <div class="card-body">
                     <div class="form-group">
                         <label>Receiver Type</label>
                         <div class="device-type-selector" role="radiogroup" aria-label="Receiver Type">
@@ -74,8 +114,7 @@
 
                     <!-- Base Coordinates section for BASE device type -->
                     <div id="baseCoordinatesSection" class="hidden">
-                        <label style="display:block; margin-bottom:10px; color:#333; font-weight:500; font-size:14px;">Base
-                            Co-ordinates</label>
+                        <div class="sub-title">Base co-ordinates</div>
 
                         <div class="form-group">
                             <div class="device-type-selector" role="radiogroup" aria-label="Coordinate Mode">
@@ -140,14 +179,21 @@
                             </div>
                         </div>
                     </div>
-
+                        </div>
+                    </div>
+                    <div class="savebar">
+                        <span class="savebar-msg">All changes saved</span>
+                        <button type="button" class="btn-primary" onclick="saveMainConfiguration()">Save</button>
+                    </div>
+                </section>
                 </form>
 
-                <!-- Server Settings -->
                 <form id="configForm">
-
-                    <div class="section-title">GNSS Operating Mode</div>
-
+                <section class="view" data-view="mode" data-title="Operating Mode" data-save="config">
+                    <div class="view-head"><h2>Operating Mode</h2><p>How the receiver runs: all the time, or in short bursts to save power.</p></div>
+                    <div class="card">
+                        <div class="card-head"><h3>GNSS operating mode</h3><p class="card-desc">Burst mode wakes the device for a short window at each interval.</p></div>
+                        <div class="card-body">
                     <div class="form-group">
 
                         <div class="device-type-selector" role="radiogroup" aria-label="GNSS Operating Mode">
@@ -186,16 +232,28 @@
                             </select>
                         </div>
                     </div>
-
-                    <div class="section-title">Diagnostics</div>
+                        </div>
+                    </div>
+<div class="card">
+                        <div class="card-head"><h3>Diagnostics</h3><p class="card-desc">Extra logging for troubleshooting. Leave off in normal use.</p></div>
+                        <div class="card-body">
                     <div class="checkbox-wrapper">
                         <input type="checkbox" id="debugEnable" />
                         <label for="debugEnable">Enable Debug Logging (verbose logs to system journal)</label>
                     </div>
-
-                    <div id="serverSetting">
-                        <div class="section-title">NTRIP Server Settings</div>
-
+                        </div>
+                    </div>
+                    <div class="savebar">
+                        <span class="savebar-msg">All changes saved</span>
+                        <button type="button" class="btn-primary" onclick="saveMainConfiguration()">Save</button>
+                    </div>
+                </section>
+                <div id="serverSetting">
+                <section class="view" data-view="ntrip" data-title="NTRIP Server" data-save="config">
+                    <div class="view-head"><h2>NTRIP Server</h2><p>The caster that exchanges correction data between base and rover.</p></div>
+                    <div class="card">
+                        <div class="card-head"><h3>NTRIP connection</h3></div>
+                        <div class="card-body">
                         <div class="form-group">
                             <label for="ipServer">IP Server</label>
                             <input type="text" id="ipServer" placeholder="192.168.1.1" required />
@@ -220,10 +278,18 @@
                             <label for="serverPassword">Password</label>
                             <input type="password" id="serverPassword" required />
                         </div>
-
-                        <!-- FTP Settings: shared by rover (CSV upload) and base (config backup) -->
-                        <div class="section-title">FTP Server Settings</div>
-
+                        </div>
+                    </div>
+                    <div class="savebar">
+                        <span class="savebar-msg">All changes saved</span>
+                        <button type="button" class="btn-primary" onclick="saveMainConfiguration()">Save</button>
+                    </div>
+                </section>
+                <section class="view" data-view="ftp" data-title="FTP Upload" data-save="config">
+                    <div class="view-head"><h2>FTP Upload</h2><p>Rover: uploads the measurement files. Base: backs up its configuration.</p></div>
+                    <div class="card">
+                        <div class="card-head"><h3>FTP server</h3></div>
+                        <div class="card-body">
                         <div class="checkbox-wrapper">
                             <input type="checkbox" id="ftpUploadEnable" />
                             <label for="ftpUploadEnable">FTP Upload Enable</label>
@@ -248,13 +314,20 @@
                             <label for="ftpPassword">FTP Password</label>
                             <input type="password" id="ftpPassword" />
                         </div>
-
+                        </div>
                     </div>
-
-                    <!-- Rover-specific Settings -->
-                    <div id="roverSettings" class="settings-section hidden">
-                        <div class="section-title">Rover Settings</div>
-
+                    <div class="savebar">
+                        <span class="savebar-msg">All changes saved</span>
+                        <button type="button" class="btn-primary" onclick="saveMainConfiguration()">Save</button>
+                    </div>
+                </section>
+                </div>
+                <div id="roverSettings" class="hidden">
+                <section class="view" data-view="measure" data-title="Measurement" data-save="config">
+                    <div class="view-head"><h2>Measurement</h2><p>Rover identity, measurement schedule and how deviations are calculated.</p></div>
+                    <div class="card">
+                        <div class="card-head"><h3>Rover</h3></div>
+                        <div class="card-body">
                         <div class="form-group">
                             <label for="roverID">Rover ID</label>
                             <input type="text" id="roverID" required />
@@ -304,35 +377,39 @@
                             </div>
                         </div>
                         </div>
-
-                        <div class="section-title">Deviation Reporting Axis</div>
-
+                        </div>
+                    </div>
+<div class="card">
+                        <div class="card-head"><h3>Deviation reporting axis</h3></div>
+                        <div class="card-body">
                         <div class="checkbox-wrapper">
                             <input type="checkbox" id="axisEnable" />
                             <label for="axisEnable">Report deviation along &amp; transverse to a reference axis</label>
                             <span id="axisInfoIcon" onclick="openAxisInfo()" title="How to choose the angle?"
-                                  style="display:inline-flex;align-items:center;justify-content:center;width:19px;height:19px;margin-left:8px;border-radius:50%;background:#667eea;color:#fff;font-size:13px;font-weight:700;font-family:Georgia,'Times New Roman',serif;font-style:italic;cursor:pointer;user-select:none;">i</span>
+                                  style="display:inline-flex;align-items:center;justify-content:center;width:19px;height:19px;margin-left:8px;border-radius:50%;background:#2563eb;color:#fff;font-size:13px;font-weight:700;font-family:Georgia,'Times New Roman',serif;font-style:italic;cursor:pointer;user-select:none;">i</span>
                         </div>
 
                         <div class="form-group" id="axisAngleSection" style="display:none;">
                             <label for="axisAngle">Reference Axis Azimuth (degrees, 0&ndash;360)
-                                <span onclick="openAxisInfo()" style="color:#667eea;cursor:pointer;font-size:12px;">(what is this?)</span>
+                                <span onclick="openAxisInfo()" style="color:#2563eb;cursor:pointer;font-size:12px;">(what is this?)</span>
                             </label>
                             <input type="number" id="axisAngle" min="0" max="360" step="0.1" placeholder="e.g. 45" />
-                            <div style="color:#6b7684;font-size:12px;margin-top:4px;line-height:1.5;">
+                            <div style="color:#64748b;font-size:12px;margin-top:4px;line-height:1.5;">
                                 With temperature correction: stand at the <b>fixed bearing</b>, face the <b>rover</b> and enter
                                 that compass direction (0 = North, 90 = East). Along is then positive when the rover moves
                                 away from the fixed bearing.
                             </div>
                         </div>
-
-                        <div class="section-title">Temperature Correction</div>
-
+                        </div>
+                    </div>
+<div class="card">
+                        <div class="card-head"><h3>Temperature correction</h3></div>
+                        <div class="card-body">
                         <div class="checkbox-wrapper">
                             <input type="checkbox" id="tempEnable" />
                             <label for="tempEnable">Enable temperature correction</label>
                             <span id="tempInfoIcon" onclick="openTempInfo()" title="What is the fixed bearing distance?"
-                                  style="display:inline-flex;align-items:center;justify-content:center;width:19px;height:19px;margin-left:8px;border-radius:50%;background:#667eea;color:#fff;font-size:13px;font-weight:700;font-family:Georgia,'Times New Roman',serif;font-style:italic;cursor:pointer;user-select:none;">i</span>
+                                  style="display:inline-flex;align-items:center;justify-content:center;width:19px;height:19px;margin-left:8px;border-radius:50%;background:#2563eb;color:#fff;font-size:13px;font-weight:700;font-family:Georgia,'Times New Roman',serif;font-style:italic;cursor:pointer;user-select:none;">i</span>
                         </div>
 
                         <div id="tempSection" style="display:none;">
@@ -345,12 +422,12 @@
 
                             <div class="form-group">
                                 <label for="tempDistance">Distance from Fixed Bearing (m)
-                                    <span onclick="openTempInfo()" style="color:#667eea;cursor:pointer;font-size:12px;">(what is this?)</span>
+                                    <span onclick="openTempInfo()" style="color:#2563eb;cursor:pointer;font-size:12px;">(what is this?)</span>
                                 </label>
                                 <input type="number" id="tempDistance" step="0.001" placeholder="e.g. 25.5" />
                             </div>
 
-                            <div style="background:#eef0ff;border-left:4px solid #667eea;padding:10px 12px;border-radius:6px;font-size:13px;color:#3a4653;line-height:1.5;margin-bottom:14px;">
+                            <div style="background:#eff6ff;border-left:4px solid #2563eb;padding:10px 12px;border-radius:6px;font-size:13px;color:#334155;line-height:1.5;margin-bottom:14px;">
                                 Direction: uses the <b>Reference Axis Azimuth</b> of the Deviation Reporting Axis above
                                 (required). Enter that azimuth <b>from the fixed bearing towards the rover</b>.
                             </div>
@@ -369,11 +446,11 @@
                             </div>
 
                             <div class="form-group" id="tempRefAutoGroup" style="display:none;">
-                                <div style="background:#eef0ff;border-left:4px solid #667eea;padding:10px 12px;border-radius:6px;font-size:13px;color:#3a4653;line-height:1.5;">
+                                <div style="background:#eff6ff;border-left:4px solid #2563eb;padding:10px 12px;border-radius:6px;font-size:13px;color:#334155;line-height:1.5;">
                                     The average temperature recorded when the baseline (Base Reading) is established is used
                                     as the reference.<br>
                                     Recorded value: <b id="tempBaselineDisplay">not recorded yet</b>
-                                    <div style="color:#6b7684;font-size:12px;margin-top:4px;">
+                                    <div style="color:#64748b;font-size:12px;margin-top:4px;">
                                         It is recorded the next time the baseline is established. Use <b>Reset Base Reading</b>
                                         to record a fresh one.
                                     </div>
@@ -385,9 +462,18 @@
                                 <input type="number" id="tempCoeff" step="0.01" placeholder="e.g. 12" />
                             </div>
                         </div>
-
-                        <div class="section-title">Data Storage</div>
-
+                        </div>
+                    </div>
+                    <div class="savebar">
+                        <span class="savebar-msg">All changes saved</span>
+                        <button type="button" class="btn-primary" onclick="saveMainConfiguration()">Save</button>
+                    </div>
+                </section>
+                <section class="view" data-view="data" data-title="Data &amp; Reporting" data-save="config">
+                    <div class="view-head"><h2>Data &amp; Reporting</h2><p>How measurement files are stored, uploaded and reported.</p></div>
+                    <div class="card">
+                        <div class="card-head"><h3>Data storage</h3></div>
+                        <div class="card-body">
                         <div class="form-group">
                             <label for="maxRecordPerFile">Max Record Per File</label>
                             <select id="maxRecordPerFile">
@@ -424,9 +510,11 @@
                                 <option value="dd-MMM-yyyy HH:mm:ss">dd-MMM-yyyy HH:mm:ss</option>
                             </select>
                         </div>
-
-                        <div class="section-title">Reporting</div>
-
+                        </div>
+                    </div>
+<div class="card">
+                        <div class="card-head"><h3>Reporting</h3></div>
+                        <div class="card-body">
                         <div class="checkbox-wrapper">
                             <input type="checkbox" id="geodetic" />
                             <label for="geodetic">GeoDetic Data Upload Enable</label>
@@ -469,16 +557,21 @@
                             <input type="checkbox" id="resetBaseReading" />
                             <label for="resetBaseReading">Reset Base Reading</label>
                         </div>
-
+                        </div>
                     </div>
-                    <button type="button" class="section-save-btn" onclick="saveMainConfiguration()">Save
-                        Configuration</button>
+                    <div class="savebar">
+                        <span class="savebar-msg">All changes saved</span>
+                        <button type="button" class="btn-primary" onclick="saveMainConfiguration()">Save</button>
+                    </div>
+                </section>
+                </div>
                 </form>
 
-                <!-- IP Settings Section -->
-                <div class="settings-section">
-                    <div class="section-title">Ethernet IP Settings</div>
-
+                <section class="view" data-view="eth" data-title="Ethernet">
+                    <div class="view-head"><h2>Ethernet</h2><p>Wired network address of the device.</p></div>
+                    <div class="card">
+                        <div class="card-head"><h3>Ethernet IP settings</h3></div>
+                        <div class="card-body">
                     <div id="ipSettingStatus"
                          style="display:none; padding:10px; border-radius:8px; margin-bottom:12px; font-size:13px;"></div>
 
@@ -515,18 +608,20 @@
                                style="background:#f0f0f0; color:#666; cursor:not-allowed;" />
                     </div>
 
-                    <button type="button" class="section-save-btn" onclick="saveIpSetting()">Save Ethernet Settings</button>
-                </div>
-
-                <!-- Wi-Fi Hotspot Section -->
-                <div class="settings-section">
-                    <div class="section-title">Wi-Fi Hotspot</div>
-
-                    <div style="background:#eef0ff;border-left:4px solid #667eea;padding:10px 12px;border-radius:6px;font-size:13px;color:#3a4653;line-height:1.6;margin-bottom:14px;">
+                        </div><div class="card-foot">                    <button type="button" class="section-save-btn" onclick="saveIpSetting()">Save Ethernet Settings</button></div>
+                    </div>
+                    
+                </section>
+                <section class="view" data-view="hotspot" data-title="Wi-Fi Hotspot">
+                    <div class="view-head"><h2>Wi-Fi Hotspot</h2><p>The device's own Wi-Fi network, used to configure it from a phone.</p></div>
+                    <div class="card">
+                        <div class="card-head"><h3>Hotspot</h3></div>
+                        <div class="card-body">
+                    <div style="background:#eff6ff;border-left:4px solid #2563eb;padding:10px 12px;border-radius:6px;font-size:13px;color:#334155;line-height:1.6;margin-bottom:14px;">
                         Hotspot name: <b id="hotspotSsid">&ndash;</b><br>
                         To configure from a phone: connect to this Wi-Fi network, then open
                         <b>http://192.168.50.1:8080</b><br>
-                        <span style="color:#6b7684;font-size:12px;">The name is the device serial number, or <b>GNSS</b> if no serial number is set.</span>
+                        <span style="color:#64748b;font-size:12px;">The name is the device serial number, or <b>GNSS</b> if no serial number is set.</span>
                     </div>
 
                     <div class="form-group">
@@ -544,16 +639,18 @@
                         new password. Leave both fields empty to keep the current password.
                     </div>
 
-                    <button type="button" class="section-save-btn" onclick="saveHotspot()">Save Hotspot Password</button>
-                </div>
-
-                <!-- Internet via Wi-Fi Section -->
-                <div class="settings-section">
-                    <div class="section-title">Internet via Wi-Fi</div>
-
-                    <div style="background:#eef0ff;border-left:4px solid #667eea;padding:10px 12px;border-radius:6px;font-size:13px;color:#3a4653;line-height:1.6;margin-bottom:14px;">
+                        </div><div class="card-foot">                    <button type="button" class="section-save-btn" onclick="saveHotspot()">Save Hotspot Password</button></div>
+                    </div>
+                    
+                </section>
+                <section class="view" data-view="wifi" data-title="Wi-Fi Internet">
+                    <div class="view-head"><h2>Wi-Fi Internet</h2><p>Connect the device to a router or phone hotspot for internet.</p></div>
+                    <div class="card">
+                        <div class="card-head"><h3>Internet via Wi-Fi</h3></div>
+                        <div class="card-body">
+                    <div style="background:#eff6ff;border-left:4px solid #2563eb;padding:10px 12px;border-radius:6px;font-size:13px;color:#334155;line-height:1.6;margin-bottom:14px;">
                         Saved network: <b id="wifiCurrent">&ndash;</b><br>
-                        <span style="color:#6b7684;font-size:12px;">The device joins this router / mobile hotspot for internet.
+                        <span style="color:#64748b;font-size:12px;">The device joins this router / mobile hotspot for internet.
                         Order used: <b>Wi-Fi</b> &rarr; Ethernet &rarr; USB-Ethernet &rarr; Modem. If Wi-Fi is not available,
                         the next one is used automatically.</span>
                     </div>
@@ -573,15 +670,17 @@
                         To stop using Wi-Fi for internet, press <b>Turn Off</b>.
                     </div>
 
-                    <button type="button" class="section-save-btn" onclick="saveWifiInternet()">Save Wi-Fi Network</button>
-                    <button type="button" class="section-save-btn" style="background:#8a94a6;" onclick="turnOffWifiInternet()">Turn Off</button>
-                </div>
-
-                <!-- Software Update (OTA) Section -->
-                <div class="settings-section">
-                    <div class="section-title">Software Update</div>
-
-                    <div style="background:#eef0ff;border-left:4px solid #667eea;padding:10px 12px;border-radius:6px;font-size:13px;color:#3a4653;line-height:1.7;margin-bottom:14px;">
+                        </div><div class="card-foot">                    <button type="button" class="section-save-btn" onclick="saveWifiInternet()">Save Wi-Fi Network</button>
+                    <button type="button" class="section-save-btn" style="background:#8a94a6;" onclick="turnOffWifiInternet()">Turn Off</button></div>
+                    </div>
+                    
+                </section>
+                <section class="view" data-view="update" data-title="Software Update">
+                    <div class="view-head"><h2>Software Update</h2><p>Install new versions of the device software.</p></div>
+                    <div class="card">
+                        <div class="card-head"><h3>Software update</h3></div>
+                        <div class="card-body">
+                    <div style="background:#eff6ff;border-left:4px solid #2563eb;padding:10px 12px;border-radius:6px;font-size:13px;color:#334155;line-height:1.7;margin-bottom:14px;">
                         Installed version: <b id="otaVersion">&ndash;</b><br>
                         Status: <b id="otaState">&ndash;</b><br>
                         Last check: <span id="otaLastCheck">&ndash;</span><br>
@@ -613,35 +712,41 @@
                         and automatically goes back to the old version if anything fails. Data logging stops for about 1-3 minutes.
                     </div>
 
-                    <button type="button" id="otaCheckBtn" class="section-save-btn" onclick="otaRequest('check')">Check now</button>
-                    <button type="button" id="otaInstallBtn" class="section-save-btn" style="background:#2e8b57;" onclick="otaRequest('install')">Install now</button>
-                </div>
-
-            </div>
-        </div>
-
-        <!-- Logs Page -->
-        <div id="logsPage" class="container hidden">
-            <div class="header">
-                <div class="header-content">
-                    <h1 id="logsHeading">System Logs</h1>
-                    <div style="width:100%;">
-                        <div class="user-info"><strong id="usernameDisplayLogs">User</strong></div>
-                        <div class="user-menu">
-                            <a id="backToConfigLink">Back to Config</a>
-                            <a id="logoutLinkFromLogs">Logout</a>
-                        </div>
+                        </div><div class="card-foot">                    <button type="button" id="otaCheckBtn" class="section-save-btn" onclick="otaRequest('check')">Check now</button>
+                    <button type="button" id="otaInstallBtn" class="section-save-btn" style="background:#2e8b57;" onclick="otaRequest('install')">Install now</button></div>
                     </div>
-                </div>
-            </div>
-
-            <div class="content">
-                <div class="logs-container" id="logsContainer">
-                </div>
-            </div>
+                    
+                </section>
+                <section class="view" data-view="logs" data-title="Logs &amp; Data">
+                    <div class="view-head"><h2>Logs &amp; Data</h2><p>Look at the device logs or download measurement files.</p></div>
+                    <div class="seg" role="tablist">
+                        <button type="button" id="receiver_server_logsLink" class="seg-btn">Server logs</button>
+                        <button type="button" id="receiver_logsLink" class="seg-btn">Normal logs</button>
+                        <button type="button" id="downloadDataLink" class="seg-btn">Download data</button>
+                    </div>
+                    <div class="card">
+                        <div class="card-head"><h3 id="logsHeading">Logs</h3></div>
+                        <div class="card-body"><div class="logs-container" id="logsContainer"></div></div>
+                    </div>
+                    
+                </section>
+            </main>
         </div>
 
         <script src="/ui/app.js"></script>
+
+        <!-- Unsaved changes dialog (navigation) -->
+        <div id="navLeaveOverlay" class="alert-overlay">
+            <div class="alert-box">
+                <div class="alert-header"><span>Unsaved changes</span></div>
+                <div class="alert-body"><p id="navLeaveMsg">You have unsaved changes.</p></div>
+                <div class="alert-footer">
+                    <button type="button" class="btn-ghost-dark" onclick="navLeaveAnswer('stay')">Stay here</button>
+                    <button type="button" class="btn-ghost-dark" onclick="navLeaveAnswer('discard')">Discard</button>
+                    <button type="button" onclick="navLeaveAnswer('save')">Save</button>
+                </div>
+            </div>
+        </div>
 
         <div id="customAlertOverlay" class="alert-overlay">
             <div class="alert-box">
@@ -683,7 +788,7 @@
                 <div class="alert-header">
                     <span>Deviation Reporting Axis &mdash; Help</span>
                 </div>
-                <div class="alert-body" style="text-align:left;max-height:72vh;overflow:auto;font-size:13px;line-height:1.55;color:#3a4653;">
+                <div class="alert-body" style="text-align:left;max-height:72vh;overflow:auto;font-size:13px;line-height:1.55;color:#334155;">
 
                     <div style="text-align:center;margin:4px 0 14px;">
                         <svg viewBox="0 0 320 300" width="290" style="max-width:100%;" role="img" aria-label="Diagram showing the reference axis azimuth measured clockwise from North, with the Along and Transverse directions.">
@@ -694,7 +799,7 @@
                             </defs>
                             <!-- structure (thick) along NE-SW axis -->
                             <line x1="82" y1="228" x2="238" y2="72" stroke="#9aa5b1" stroke-width="13" stroke-linecap="round" opacity="0.45"/>
-                            <text x="243" y="66" font-size="11" fill="#6b7684">structure</text>
+                            <text x="243" y="66" font-size="11" fill="#64748b">structure</text>
                             <!-- compass -->
                             <line x1="160" y1="150" x2="160" y2="42" stroke="#888" stroke-width="1.6" marker-end="url(#arrN)"/>
                             <text x="160" y="34" text-anchor="middle" font-size="14" font-weight="700" fill="#333">N</text>
@@ -702,8 +807,8 @@
                             <text x="156" y="292" font-size="12" fill="#999">S</text>
                             <text x="13" y="155" font-size="12" fill="#999">W</text>
                             <!-- angle arc N -> axis -->
-                            <path d="M160,102 A48,48 0 0,1 194,116" fill="none" stroke="#667eea" stroke-width="2"/>
-                            <text x="180" y="98" font-size="13" font-weight="700" fill="#667eea">&theta;</text>
+                            <path d="M160,102 A48,48 0 0,1 194,116" fill="none" stroke="#2563eb" stroke-width="2"/>
+                            <text x="180" y="98" font-size="13" font-weight="700" fill="#2563eb">&theta;</text>
                             <!-- Along arrow -->
                             <line x1="160" y1="150" x2="238" y2="72" stroke="#10b981" stroke-width="3" marker-end="url(#arrG)"/>
                             <text x="196" y="88" font-size="12" font-weight="700" fill="#10b981">Along</text>
@@ -743,7 +848,7 @@
                     &ldquo;Along&rdquo; then reports movement along the dam, and &ldquo;Transverse&rdquo;
                     reports movement across it.
 
-                    <div style="margin-top:10px;color:#6b7684;">
+                    <div style="margin-top:10px;color:#64748b;">
                         Leave the checkbox unticked to report standard East / North / Up. The total
                         movement magnitude is identical in either mode &mdash; only the axis direction changes.
                     </div>
@@ -760,14 +865,14 @@
                 <div class="alert-header">
                     <span>Distance from Fixed Bearing &mdash; Help</span>
                 </div>
-                <div class="alert-body" style="text-align:left;max-height:72vh;overflow:auto;font-size:13px;line-height:1.55;color:#3a4653;">
+                <div class="alert-body" style="text-align:left;max-height:72vh;overflow:auto;font-size:13px;line-height:1.55;color:#334155;">
 
                     <div style="text-align:center;margin:4px 0 14px;">
                         <svg viewBox="0 0 380 230" width="360" style="max-width:100%;" role="img" aria-label="Bridge deck resting on a fixed bearing at one end and an expansion bearing at the other. The GNSS rover is on the deck; L is the horizontal distance from the fixed bearing to the rover antenna. The deck expands away from the fixed bearing.">
                             <defs>
                                 <marker id="tArrR" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#e0821e"/></marker>
-                                <marker id="tDimL" markerWidth="8" markerHeight="8" refX="1" refY="3" orient="auto"><path d="M6,0 L0,3 L6,6 Z" fill="#667eea"/></marker>
-                                <marker id="tDimR" markerWidth="8" markerHeight="8" refX="5" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#667eea"/></marker>
+                                <marker id="tDimL" markerWidth="8" markerHeight="8" refX="1" refY="3" orient="auto"><path d="M6,0 L0,3 L6,6 Z" fill="#2563eb"/></marker>
+                                <marker id="tDimR" markerWidth="8" markerHeight="8" refX="5" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#2563eb"/></marker>
                             </defs>
                             <!-- ground -->
                             <line x1="10" y1="200" x2="370" y2="200" stroke="#b9c1cb" stroke-width="2"/>
@@ -778,30 +883,30 @@
                             <rect x="26" y="96" width="314" height="15" fill="#9aa5b1"/>
                             <text x="183" y="107" text-anchor="middle" font-size="9.5" fill="#fff">BRIDGE DECK</text>
                             <!-- expansion joint gap -->
-                            <line x1="344" y1="92" x2="344" y2="115" stroke="#6b7684" stroke-width="2" stroke-dasharray="3,2"/>
+                            <line x1="344" y1="92" x2="344" y2="115" stroke="#64748b" stroke-width="2" stroke-dasharray="3,2"/>
                             <!-- fixed bearing (pinned, triangle) -->
                             <polygon points="38,122 60,122 49,111" fill="#1f2937"/>
                             <text x="49" y="216" text-anchor="middle" font-size="10" font-weight="700" fill="#1f2937">FIXED</text>
-                            <text x="49" y="227" text-anchor="middle" font-size="9" fill="#6b7684">bearing</text>
+                            <text x="49" y="227" text-anchor="middle" font-size="9" fill="#64748b">bearing</text>
                             <!-- expansion bearing (rollers) -->
                             <circle cx="324" cy="116.5" r="5" fill="none" stroke="#1f2937" stroke-width="1.6"/>
                             <circle cx="338" cy="116.5" r="5" fill="none" stroke="#1f2937" stroke-width="1.6"/>
                             <text x="331" y="216" text-anchor="middle" font-size="10" font-weight="700" fill="#1f2937">EXPANSION</text>
-                            <text x="331" y="227" text-anchor="middle" font-size="9" fill="#6b7684">(free) bearing</text>
+                            <text x="331" y="227" text-anchor="middle" font-size="9" fill="#64748b">(free) bearing</text>
                             <!-- rover antenna on deck -->
                             <line x1="236" y1="96" x2="236" y2="64" stroke="#374151" stroke-width="2.2"/>
-                            <ellipse cx="236" cy="60" rx="13" ry="6" fill="#667eea"/>
-                            <text x="236" y="48" text-anchor="middle" font-size="10.5" font-weight="700" fill="#667eea">GNSS rover</text>
+                            <ellipse cx="236" cy="60" rx="13" ry="6" fill="#2563eb"/>
+                            <text x="236" y="48" text-anchor="middle" font-size="10.5" font-weight="700" fill="#2563eb">GNSS rover</text>
                             <!-- thermal expansion direction -->
                             <line x1="262" y1="84" x2="306" y2="84" stroke="#e0821e" stroke-width="2.4" marker-end="url(#tArrR)"/>
                             <text x="284" y="78" text-anchor="middle" font-size="9.5" fill="#e0821e">expands</text>
                             <!-- extension lines -->
-                            <line x1="49" y1="111" x2="49" y2="158" stroke="#667eea" stroke-width="1" stroke-dasharray="3,2"/>
-                            <line x1="236" y1="111" x2="236" y2="158" stroke="#667eea" stroke-width="1" stroke-dasharray="3,2"/>
+                            <line x1="49" y1="111" x2="49" y2="158" stroke="#2563eb" stroke-width="1" stroke-dasharray="3,2"/>
+                            <line x1="236" y1="111" x2="236" y2="158" stroke="#2563eb" stroke-width="1" stroke-dasharray="3,2"/>
                             <!-- dimension L -->
-                            <line x1="53" y1="152" x2="232" y2="152" stroke="#667eea" stroke-width="1.8" marker-start="url(#tDimL)" marker-end="url(#tDimR)"/>
+                            <line x1="53" y1="152" x2="232" y2="152" stroke="#2563eb" stroke-width="1.8" marker-start="url(#tDimL)" marker-end="url(#tDimR)"/>
                             <rect x="104" y="157" width="78" height="17" rx="3" fill="#ffffff"/>
-                            <text x="143" y="170" text-anchor="middle" font-size="12" font-weight="700" fill="#667eea">L (metres)</text>
+                            <text x="143" y="170" text-anchor="middle" font-size="12" font-weight="700" fill="#2563eb">L (metres)</text>
                         </svg>
                     </div>
 
@@ -889,7 +994,7 @@ Transverse and Up: unchanged</div>
                     &Delta;L = 12&times;10<sup>&minus;6</sup> &times; 40 &times; 20 = <b>9.6 mm</b> of movement
                     that is purely thermal. A 1 m error in L changes this by 0.24 mm.
 
-                    <div style="margin-top:10px;color:#6b7684;">
+                    <div style="margin-top:10px;color:#64748b;">
                         If the rover is mounted on a pier or abutment rather than on the deck, the deck's thermal
                         movement does not apply to it &mdash; leave temperature correction disabled.
                     </div>
@@ -901,5 +1006,4 @@ Transverse and Up: unchanged</div>
         </div>
 
     </body>
-
 </html>

@@ -84,7 +84,6 @@ let resetBaseReading = null;
 // Elements
 const loginPage = document.getElementById('loginPage');
 const configPage = document.getElementById('configPage');
-const logsPage = document.getElementById('logsPage');
 const loginForm = document.getElementById('loginForm');
 const mainConfigForm = document.getElementById('mainConfigForm');
 const configForm = document.getElementById('configForm');
@@ -464,6 +463,8 @@ function updateDeviceTypeSections() {
         baseCoordinatesSection.classList.add('hidden');
         serverSetting.classList.add('hidden');
     }
+    if (typeof navRefresh === 'function')
+        navRefresh();
 }
 
 function updateCoordinateModeSections() {
@@ -479,28 +480,32 @@ function updateCoordinateModeSections() {
 function showPage(page) {
     loginPage.classList.add('hidden');
     configPage.classList.add('hidden');
-    logsPage.classList.add('hidden');
 
     if (page === 'login') {
         loginPage.classList.remove('hidden');
         document.getElementById('loginError').classList.add('hidden');
-    } else if (page === 'config') {
-        configPage.classList.remove('hidden');
+        if (typeof navReset === 'function')
+            navReset();
+        window.scrollTo(0, 0);
+        return;
+    }
+    configPage.classList.remove('hidden');
+    if (page === 'config') {
         loadConfiguration();
+        navGo('overview', true);
     } else if (page === 'receiver_server_logs') {
-        logsPage.classList.remove('hidden');
-        document.getElementById('usernameDisplayLogs').textContent = currentUser;
+        navGo('logs', true);
+        navLogTab('receiver_server_logsLink');
         loadLogs("server");
     } else if (page === 'receiver_logs') {
-        logsPage.classList.remove('hidden');
-        document.getElementById('usernameDisplayLogs').textContent = currentUser;
+        navGo('logs', true);
+        navLogTab('receiver_logsLink');
         loadLogs("log");
     } else if (page === 'download_data') {
-        logsPage.classList.remove('hidden');
-        document.getElementById('usernameDisplayLogs').textContent = currentUser;
+        navGo('logs', true);
+        navLogTab('downloadDataLink');
         loadDataFiles();
     }
-    window.scrollTo(0, 0);
 }
 
 
@@ -596,7 +601,6 @@ loginForm.addEventListener('submit', (e) => {
 
     if (username === DEFAULT_USERNAME && password === DEFAULT_PASSWORD) {
         currentUser = username;
-        document.getElementById('usernameDisplay').textContent = username;
         loadGnssSettings();
         showPage('config');
     } else {
@@ -947,7 +951,10 @@ function saveMainConfiguration() {
         body: data
     })
             .then(res => res.text())
-            .then(msg => showCustomAlert("Success", msg))
+            .then(msg => {
+                navMarkSaved();
+                showCustomAlert("Success", msg);
+            })
             .catch(err => alert("Error saving GNSS Receiver Settings: " + err));
 }
 
@@ -965,15 +972,6 @@ document.getElementById('logoutLink').addEventListener('click', () => {
     showPage('login');
 });
 
-document.getElementById('logoutLinkFromLogs').addEventListener('click', () => {
-    currentUser = null;
-    deviceType = null;
-    coordinateMode = null;
-    loginForm.reset();
-    mainConfigForm.reset();
-    configForm.reset();
-    showPage('login');
-});
 
 document.getElementById('receiver_server_logsLink').addEventListener('click', () => {
     setLogType("Receiver Server Logs");
@@ -1094,9 +1092,6 @@ async function loadDataFiles() {
     }
 }
 
-document.getElementById('backToConfigLink').addEventListener('click', () => {
-    showPage('config');
-});
 
 showPage('login');
 
@@ -1716,3 +1711,305 @@ function otaRequest(action) {
 }
 
 window.addEventListener('load', loadOtaStatus);
+
+// =====================================================================
+// Menu navigation: the settings are split into groups (views). Only one
+// group is shown at a time. Groups that are saved with "Save" (device
+// configuration) are marked when they have unsaved changes; leaving such a
+// group asks Save / Discard / Stay.
+// =====================================================================
+var navCurrent = 'overview';
+var navDirty = new Set();
+var navPending = null;
+var navLogsLoaded = false;
+
+function navView(name) {
+    return document.querySelector('.view[data-view="' + name + '"]');
+}
+
+function navAvailable(name) {
+    const v = navView(name);
+    const h = v ? v.parentElement.closest('.hidden') : null;   // a hidden group inside the app (not the hidden app page itself)
+    return !!v && (!h || !h.closest('.main'));
+}
+
+function navGo(name, force) {
+    if (!force && name !== navCurrent && navDirty.size > 0 && navDirty.has(navCurrent)) {
+        navAskLeave(name);
+        return;
+    }
+    if (!navAvailable(name))
+        name = 'overview';
+    document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.dataset.view === name));
+    document.querySelectorAll('.nav-item').forEach(a => a.classList.toggle('active', a.dataset.view === name));
+    navCurrent = name;
+    const v = navView(name);
+    document.getElementById('viewTitle').textContent = v.dataset.title.replace('&amp;', '&');
+    navClose();
+    window.scrollTo(0, 0);
+    navInfo();
+    if (name === 'overview')
+        navOverview();
+    if (name === 'logs' && !navLogsLoaded) {
+        navLogsLoaded = true;
+        setLogType('Server logs');
+        navLogTab('receiver_server_logsLink');
+        loadLogs('server');
+    }
+}
+
+function navLogTab(id) {
+    navLogsLoaded = true;
+    document.querySelectorAll('.seg-btn').forEach(b => b.classList.toggle('active', b.id === id));
+}
+
+// hide menu entries of groups that do not apply to the selected receiver type
+function navRefresh() {
+    document.querySelectorAll('.nav-item').forEach(a => {
+        a.style.display = navAvailable(a.dataset.view) ? '' : 'none';
+    });
+    if (navCurrent && !navAvailable(navCurrent))
+        navGo('overview', true);
+}
+
+function navSetDirty(name, on) {
+    if (on)
+        navDirty.add(name);
+    else
+        navDirty.delete(name);
+    document.querySelectorAll('.nav-item').forEach(a => a.classList.toggle('dirty', navDirty.has(a.dataset.view)));
+    document.querySelectorAll('.view[data-save="config"]').forEach(v => {
+        const d = navDirty.has(v.dataset.view);
+        const bar = v.querySelector('.savebar');
+        if (!bar)
+            return;
+        bar.classList.toggle('dirty', d);
+        bar.querySelector('.savebar-msg').textContent = d ? 'Unsaved changes' : 'All changes saved';
+    });
+}
+
+function navMarkSaved() {
+    Array.from(navDirty).forEach(n => navSetDirty(n, false));
+    if (navPending) {
+        const p = navPending;
+        navPending = null;
+        navGo(p, true);
+    }
+}
+
+function navAskLeave(target) {
+    navPending = target;
+    navClose();
+    const t = navView(navCurrent).dataset.title.replace('&amp;', '&');
+    document.getElementById('navLeaveMsg').textContent =
+            'You changed settings in "' + t + '" and did not save them yet.';
+    document.getElementById('navLeaveOverlay').style.display = 'flex';
+}
+
+function navLeaveAnswer(a) {
+    document.getElementById('navLeaveOverlay').style.display = 'none';
+    if (a === 'save') {
+        saveMainConfiguration();          // on success navMarkSaved() moves on
+    } else if (a === 'discard') {
+        const p = navPending;
+        navPending = null;
+        Array.from(navDirty).forEach(n => navSetDirty(n, false));
+        loadGnssSettings();               // put the saved values back
+        navGo(p, true);
+    } else {
+        navPending = null;
+    }
+}
+
+function navReset() {
+    navPending = null;
+    navLogsLoaded = false;
+    if (navDirty)
+        Array.from(navDirty).forEach(n => navSetDirty(n, false));
+    navCurrent = 'overview';
+    navClose();
+}
+
+function navOpen() {
+    document.body.classList.add('nav-open');
+}
+function navClose() {
+    document.body.classList.remove('nav-open');
+}
+
+// serial / version chips in the top bar (copied from the login page badges)
+function navInfo() {
+    const sb = document.getElementById('serialBadge');
+    const top = document.getElementById('topSerial');
+    if (sb && top) {
+        top.textContent = sb.textContent || 'SN: –';
+        top.className = 'chip ' + (sb.className.indexOf('tampered') >= 0 ? 'chip-bad'
+                : sb.className.indexOf('not-set') >= 0 ? 'chip-warn' : '');
+    }
+    const v = document.getElementById('appVersion');
+    const tv = document.getElementById('topVersion');
+    if (v && tv)
+        tv.textContent = v.textContent || '';
+}
+
+// ---- Overview cards (read from the loaded fields; textContent only) ----
+function ovText(id) {
+    const e = document.getElementById(id);
+    if (!e)
+        return '';
+    return ((e.value !== undefined && e.tagName !== 'B' && e.tagName !== 'SPAN') ? e.value : e.textContent).trim();
+}
+function ovSelText(id) {
+    const e = document.getElementById(id);
+    return (e && e.selectedIndex >= 0) ? e.options[e.selectedIndex].text : '';
+}
+function ovCard(view, title, rows, state) {
+    if (!navAvailable(view))
+        return null;
+    const c = document.createElement('button');
+    c.type = 'button';
+    c.className = 'ov-card';
+    c.onclick = () => navGo(view);
+    const h = document.createElement('div');
+    h.className = 'ov-card-head';
+    const t = document.createElement('span');
+    t.textContent = title;
+    const dot = document.createElement('i');
+    dot.className = 'ov-dot ' + (state || 'ok');
+    h.appendChild(t);
+    h.appendChild(dot);
+    c.appendChild(h);
+    rows.forEach(r => {
+        if (!r)
+            return;
+        const row = document.createElement('div');
+        row.className = 'ov-row';
+        const k = document.createElement('span');
+        k.textContent = r[0];
+        const v = document.createElement('b');
+        v.textContent = r[1] || '–';
+        row.appendChild(k);
+        row.appendChild(v);
+        c.appendChild(row);
+    });
+    const more = document.createElement('div');
+    more.className = 'ov-more';
+    more.textContent = 'Open \u203A';
+    c.appendChild(more);
+    return c;
+}
+
+function navOverview() {
+    const dt = document.querySelector('input[name="deviceType"]:checked');
+    const md = document.querySelector('input[name="mode"]:checked');
+    const cm = document.querySelector('input[name="coordinateMode"]:checked');
+    const type = dt ? dt.value : '';
+    const burst = md && md.value === 'burst';
+
+    // device header
+    const head = document.getElementById('ovDevice');
+    head.innerHTML = '';
+    const items = [
+        ['Serial number', (document.getElementById('serialBadge').textContent || '–').replace(/^SN:\s*/, '')],
+        ['Software version', (document.getElementById('appVersion').textContent || '–')],
+        ['Receiver type', type ? type.toUpperCase() : 'Not set'],
+        ['Operating mode', md ? (burst ? 'Burst' : 'Continuous') : 'Not set']
+    ];
+    items.forEach(i => {
+        const d = document.createElement('div');
+        d.className = 'ov-stat';
+        const k = document.createElement('span');
+        k.textContent = i[0];
+        const v = document.createElement('b');
+        v.textContent = i[1];
+        d.appendChild(k);
+        d.appendChild(v);
+        head.appendChild(d);
+    });
+
+    const g = document.getElementById('ovGrid');
+    g.innerHTML = '';
+    const otaState = ovText('otaState');
+    const cards = [
+        ovCard('receiver', 'Receiver', [
+            ['Type', type ? type.toUpperCase() : 'Not set'],
+            type === 'base' ? ['Base co-ordinates', cm ? (cm.value === 'auto' ? 'Auto fix (' + ovSelText('averageDelay') + ')' : 'Manual') : 'Not set'] : null
+        ], type && type !== 'stop' ? 'ok' : 'warn'),
+        ovCard('mode', 'Operating mode', [
+            ['Mode', md ? (burst ? 'Burst' : 'Continuous') : 'Not set'],
+            burst ? ['Window / interval', ovSelText('burstWindow') + ' / ' + ovSelText('burstInterval')] : null,
+            ['Debug logging', document.getElementById('debugEnable').checked ? 'On' : 'Off']
+        ], document.getElementById('debugEnable').checked ? 'warn' : 'ok'),
+        ovCard('ntrip', 'NTRIP server', [
+            ['Server', ovText('ipServer') ? ovText('ipServer') + ':' + ovText('portServer') : ''],
+            ['Mount point', ovText('mountPoint')]
+        ], ovText('ipServer') ? 'ok' : 'warn'),
+        ovCard('ftp', 'FTP upload', [
+            ['Upload', document.getElementById('ftpUploadEnable').checked ? 'On' : 'Off'],
+            ['Server', ovText('ftpIp')]
+        ], document.getElementById('ftpUploadEnable').checked ? 'ok' : 'warn'),
+        ovCard('measure', 'Measurement', [
+            ['Rover ID', ovText('roverID')],
+            burst ? null : ['Scan interval', ovSelText('scanInterval')],
+            ['Temperature correction', document.getElementById('tempEnable').checked ? 'On' : 'Off']
+        ], ovText('roverID') ? 'ok' : 'warn'),
+        ovCard('data', 'Data & reporting', [
+            ['Deviation unit', ovSelText('deviationUnit')],
+            ['Base reading', ovSelText('baseReading')]
+        ], 'ok'),
+        ovCard('eth', 'Ethernet', [
+            ['IP address', ovText('ipSettingAddress')],
+            ['Gateway', ovText('ipSettingGateway') || 'none']
+        ], 'ok'),
+        ovCard('hotspot', 'Wi-Fi hotspot', [
+            ['Name', ovText('hotspotSsid')]
+        ], 'ok'),
+        ovCard('wifi', 'Wi-Fi internet', [
+            ['Network', ovText('wifiCurrent')]
+        ], /none/.test(ovText('wifiCurrent')) ? 'off' : 'ok'),
+        ovCard('update', 'Software update', [
+            ['Installed', ovText('otaVersion')],
+            ['Status', otaState]
+        ], /ROLLBACK|ERROR|FAIL/i.test(otaState) ? 'bad' : 'ok')
+    ];
+    cards.forEach(c => {
+        if (c)
+            g.appendChild(c);
+    });
+}
+
+(function navInit() {
+    document.querySelectorAll('.nav-item').forEach(a => a.addEventListener('click', e => {
+            e.preventDefault();
+            navGo(a.dataset.view);
+        }));
+    document.getElementById('navToggle').addEventListener('click', () =>
+        document.body.classList.contains('nav-open') ? navClose() : navOpen());
+    document.getElementById('navBackdrop').addEventListener('click', navClose);
+    // only real user input marks a group as changed (loading values does not fire events)
+    document.querySelectorAll('.view[data-save="config"]').forEach(v => {
+        ['input', 'change'].forEach(ev => v.addEventListener(ev, e => {
+                if (e.isTrusted)
+                    navSetDirty(v.dataset.view, true);
+            }));
+    });
+    window.addEventListener('beforeunload', e => {
+        if (navDirty.size > 0) {
+            e.preventDefault();
+            e.returnValue = '';
+        }
+    });
+    document.addEventListener('keydown', e => {
+        if (e.key === 'Escape')
+            navClose();
+    });
+    // keep the overview and the top-bar chips fresh (version / update status change)
+    setInterval(() => {
+        if (!configPage.classList.contains('hidden')) {
+            navInfo();
+            if (navCurrent === 'overview')
+                navOverview();
+        }
+    }, 5000);
+    navRefresh();
+})();

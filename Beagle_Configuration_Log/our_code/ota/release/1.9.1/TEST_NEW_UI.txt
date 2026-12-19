@@ -1,0 +1,44 @@
+TEST 1.9.1 - NEW MENU-BASED WEB PAGE (full release: jar ui server)
+====================================================================
+Built 2026-12-18. The new part is the web page (index.html, ui/app.js, ui/style.css).
+The Java program and server.c are put in too, but they are IDENTICAL to 1.9.0
+(checked byte by byte). They are included only so that stable stays a FULL release
+for new field devices (handbook chapter 9). Install takes about 5 minutes, because
+server.c is compiled again and the programs restart.
+
+1. UPLOAD (FileZilla)
+   From: D:\ClaudeWorkSpace\GNSS_Rover_Base\Beagle_Configuration_Log\our_code\ota\release\1.9.1\pilot\
+   To:   /gnss_update/pilot/        (choose Overwrite)
+   Then delete the old gnss_update_1.9.0.tar.gz in /gnss_update/pilot/.
+   CHECK: View manifest.txt on the server -> version=1.9.1, channel=pilot.
+
+2. INSTALL (bench board, browser)
+   Open http://192.168.10.100:8080 , log in, Settings > Software Update.
+   (This is still the OLD page.) Press Check now -> "Version 1.9.1 is downloaded and checked".
+   Press Install now -> about 5 minutes -> green "Version 1.9.1 installed and working".
+
+3. LOOK AT THE NEW PAGE
+   Press Ctrl+F5 (very important: the browser otherwise keeps the old page).
+   CHECK on the login page: serial number chip and version chip "v1.9.1".
+   CHECK after login: no user name shown, Overview screen with cards.
+   CHECK the menu: Receiver, Operating Mode, NTRIP, FTP, Ethernet, Hotspot, Wi-Fi,
+         Software Update, Logs & Data (Measurement / Data & Reporting only for ROVER).
+   CHECK on a phone (connect to the device hotspot or LAN): menu button top-left.
+   CHECK one real save: change a harmless value in one group, press Save,
+         "Success" appears, reload the page, the value is still there. Put it back.
+   CHECK Software Update: Check now opens the dialog with the progress bar.
+
+4. PROMOTE (only when step 3 is fully OK) - guide 2, part F6/F7
+   Git Bash:  cd /d/ClaudeWorkSpace/GNSS_Rover_Base/Beagle_Configuration_Log/our_code/ota
+              bash make_release.sh promote 1.9.1      (type YES)
+   Upload release\1.9.1\stable\ to /gnss_update/stable/, delete gnss_update_1.9.0.tar.gz there.
+
+IF YOU DO NOT LIKE THE NEW PAGE (undo)
+   The old page files are saved in:
+   D:\ClaudeWorkSpace\GNSS_Rover_Base\Beagle_Configuration_Log\our_code\ota\backup_before_new_ui_20261218\
+   Copy index.html to gnss\ and ui\app.js + ui\style.css to gnss\ui\ , then build a NEW
+   version (1.9.2, never 1.9.1 again) with:  bash make_release.sh build 1.9.2 jar ui server
+   and install it like step 1-2. Versions only go up.
+
+Note: until you promote 1.9.1, stable still holds 1.9.0 (old page). A field device set
+up before the promote gets 1.9.0, then 1.9.1 at its next check after the promote.
